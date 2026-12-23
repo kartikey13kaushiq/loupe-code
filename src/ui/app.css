@@ -86,3 +86,8 @@ dialog h2 { margin: 0 0 8px; font-size: 21px; } dialog label { display: block; m
   main, body.docked main { grid-template-columns: 1fr; grid-template-rows: 30vh minmax(0, 1fr); } #card, body.docked #card { position: fixed; inset: auto 0 0 0 !important; width: auto; max-height: 62vh; border-radius: 6px 6px 0 0; } #page { padding: 18px; }
 }
 @media (hover: none) { #lens { display: none !important; } }
+
+#tree button.peek { float: right; width: auto; position: relative; margin-top: -25px; padding: 1px 7px; font-size: 12.5px; color: var(--ink-2); background: var(--sheet); border-radius: 3px; opacity: 0; }
+#tree .dir:hover + .peek, #tree button.peek:is(:hover, :focus-visible) { opacity: 1; } @media (hover: none) { #tree button.peek { opacity: 1; } }
+
+.ln.walked { background: color-mix(in srgb, var(--brass) 42%, var(--sheet)) !important; box-shadow: inset 5px 0 0 var(--brass); transition: background .2s; }

@@ -3,7 +3,7 @@
   --read: var(--vscode-font-family); --code: var(--vscode-editor-font-family);
   --sheet: var(--vscode-editor-background); --tint: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));
   --ink: var(--vscode-editor-foreground); --ink-2: var(--vscode-descriptionForeground); --rule: var(--vscode-panel-border, var(--vscode-editorWidget-border));
-  --link: var(--vscode-textLink-foreground); --focus: var(--vscode-focusBorder); --brass: #c08a26;
+  --link: var(--vscode-textLink-foreground); --focus: var(--vscode-focusBorder); --brass: #c08a26; --field: var(--vscode-input-background, var(--sheet));
   --high: var(--vscode-errorForeground); --medium: var(--vscode-editorWarning-foreground); --low: var(--vscode-descriptionForeground);
   --ask: color-mix(in srgb, #c08a26 16%, var(--sheet)); --good-tint: color-mix(in srgb, #2f9e62 16%, var(--sheet)); --bad-tint: color-mix(in srgb, #d1493f 16%, var(--sheet));
 }

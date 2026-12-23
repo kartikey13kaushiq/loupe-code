@@ -1,4 +1,6 @@
 // What the AI is told. It gets the code plus facts already worked out from the codebase, and must stick to them.
+import { loadConfig } from './ai.mjs';
+import { exploreText } from './explore.mjs';
 import fs from 'node:fs';
 
 export const MODES = {
@@ -8,6 +10,8 @@ export const MODES = {
   all: 'All',
 };
 
+/** What the person wrote about themselves in the settings. */
+const withNotes = () => { const n = loadConfig().notes; return n ? `${SYSTEM}\n\nAbout the reader, in their own words. Fit the wording and comparisons to it, but keep the rules and headings:\n${n}` : SYSTEM; };
 export const SYSTEM = `You explain code to a person who is reviewing it. Most of this code was written by AI, so the reviewer did not write it and needs to understand it fast and spot what is wrong.
 
 Rules:
@@ -95,10 +99,13 @@ export function buildPrompt(engine, f, mode) {
   if (f.testsMaybe && !f.testsTotal) facts.push(`Test files have ${f.testsMaybe} calls to something named ${sym.name.split('.').pop()}, but it cannot be told whether it is this one. Do not say it is certainly untested.`);
   if (f.maybeTotal) facts.push(`Cannot tell: ${f.maybeTotal} more places call something named ${sym.name.split('.').pop()} on a value whose type is unknown, for example ${f.maybe.slice(0, 3).map((c) => `${c.file}:${c.line}`).join(', ')}. Mention this if you talk about who uses it.`);
   if (f.calls.length) facts.push(`Calls in this codebase: ${f.calls.map(loc).join('; ')}`);
+  if (f.ways?.exits.length) facts.push(`Way in: L${f.ways.entry.line}. Ways out: ${f.ways.exits.map((x) => `L${x.line} ${x.kind === 'error' ? 'stops with an error' : x.kind === 'return' ? 'returns' : x.text}${x.when ? ` ${x.when}` : ''}`).join('; ')}`);
+  if (f.selfCall) facts.push(`It calls itself on L${f.selfCall}`);
+  if (f.unclear.length) facts.push(`Calls Loupe cannot tie for certain, and what they may mean: ${f.unclear.map((u) => `${u.name} on L${u.at} (${u.could.map((x) => `${x.name} ${x.file}:${x.line}`).join(' or ')}${u.total > u.could.length ? ' or others' : ''})`).join('; ')}`);
   if (f.outside.length) facts.push(`Calls to libraries or unknown code: ${f.outside.join(', ')}`);
   if (f.needs.length) facts.push(`Values it reads from earlier lines: ${f.needs.map((n) => `${n.name} (L${n.line})`).join(', ')}`);
   if (f.changes.length) facts.push(`Values it sets that are used later: ${f.changes.map((n) => `${n.name} (next used at L${n.line})`).join(', ')}`);
-  if (f.parsed && sym && !f.isTestFile) facts.push(f.tests.length ? `Tests that reach it: ${f.tests.slice(0, 8).map((t) => `"${t.name}" (${t.file}:${t.line})${t.inputs.length ? ` calls it with ${t.inputs.slice(0, 3).join(' and ')}` : ` through ${t.via.join(' and ')}`}`).join('; ')}` : 'Tests that reach it: none found');
+  if (f.parsed && sym && !f.isTestFile) facts.push(f.tests.length ? `Tests that call it or may reach it: ${f.tests.slice(0, 8).map((t) => `"${t.name}" (${t.file}:${t.line})${t.inputs.length ? ` calls it with ${t.inputs.slice(0, 3).join(' and ')}` : ` may reach it, through ${t.via.join(' and ')}`}`).join('; ')}` : 'Tests that reach it: none found');
   if (f.pitfalls.length) facts.push(`Confirmed by automatic checks: ${f.pitfalls.slice(0, 10).map((p) => `[${p.severity}] L${p.line}: ${p.title}`).join('; ')}`);
   sec('Facts from the codebase', facts.map((x) => `- ${x}`).join('\n'));
 
@@ -119,12 +126,18 @@ export function buildPrompt(engine, f, mode) {
 
   const draw = boxes ? LABELS : DRAW;
   const task = { simple: SIMPLE(small), kid: KID, diagram: draw, all: [SIMPLE(small), KID.replace('Write these', 'Then write these'), draw.replace('Write these', 'Then write these')].join('\n\n') }[mode];
-  return { system: SYSTEM, user: redact(`${o.join('\n\n')}\n\n### Your task\n${task}`) };
+  return { system: withNotes(), user: redact(`${o.join('\n\n')}\n\n### Your task\n${task}`) };
 }
 
 function readmeStart(ws) {
   for (const r of ['README.md', 'readme.md']) try { return fs.readFileSync(ws.abs(r), 'utf8').slice(0, 700); } catch { /* none */ }
   return '';
+}
+
+export function buildExplorePrompt(v, mode) {
+  const what = v.dir ? 'folder' : 'file', kid = mode === 'kid' ? 'Explain it for a curious 10-year-old, with one everyday comparison that runs through every section.\n' : '';
+  const l = [`Project: ${v.project}. Explain this ${what}: ${v.path || 'the whole project'}`, `What Loupe found by reading the code:\n${exploreText(v)}`, ...(v.text ? [v.dir ? `Its README:\n${v.text}` : `Its text:\n${v.text}`] : []), ...(v.insideMap ? [`How the parts inside use each other:\n${v.insideMap}`] : [])];
+  return { system: withNotes(), user: redact(`${l.join('\n\n')}\n\n### Your task\n${kid}Write these sections:\n## In short\nWhat this ${what} is for, in two sentences.\n## What is inside\n${v.dir ? 'The main parts and the job of each, one bullet each, at most 8. Group small ones.' : 'The main functions or classes and the job of each, one bullet each, at most 8, with line numbers.'}\n## How it fits in the project\nWho uses it and what it relies on, in two or three sentences. Say so if nothing uses it.\n## Where to start reading\nTwo to four places in a sensible order, each with its file and line, and why.\nUse only what is shown above. If a name is all there is to go on, say "judging by its name".`) };
 }
 
 export function buildOverviewPrompt(v, mode) {
@@ -136,5 +149,5 @@ export function buildOverviewPrompt(v, mode) {
     `Files and what they define:\n${v.outline}`,
     `Folder connections:\n${v.diagram ?? 'only one folder'}`, `README:\n${v.readme || 'none'}`];
   const kid = mode === 'kid' ? 'Explain it for a curious 10-year-old, with one everyday comparison that runs through every section.\n' : '';
-  return { system: SYSTEM, user: redact(`${l.join('\n\n')}\n\n### Your task\n${kid}Write these sections:\n## In short\nWhat this project is for, in two sentences.\n## How it is put together\nThe main parts and how work flows between them. At most 6 bullets.\n## The idea behind it\nThe style of design used and probably why. Two or three sentences.\n## Where to start reading\nThree to five places in a sensible order, each written as path:line with one reason. Use only files named above.\n## Watch out\nWhat looks risky at this level, such as much-used code with no tests. At most 4 bullets. Do not guess about code you have not seen.`) };
+  return { system: withNotes(), user: redact(`${l.join('\n\n')}\n\n### Your task\n${kid}Write these sections:\n## In short\nWhat this project is for, in two sentences.\n## How it is put together\nThe main parts and how work flows between them. At most 6 bullets.\n## The idea behind it\nThe style of design used and probably why. Two or three sentences.\n## Where to start reading\nThree to five places in a sensible order, each written as path:line with one reason. Use only files named above.\n## Watch out\nWhat looks risky at this level, such as much-used code with no tests. At most 4 bullets. Do not guess about code you have not seen.`) };
 }

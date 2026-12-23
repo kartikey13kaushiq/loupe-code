@@ -1,12 +1,14 @@
 // The explanation card. The app's popup and the VS Code panel both use this file.
 import { parseSections, renderMd, esc } from './md.js';
+import { createWalk } from './walk.js';
+import { drawMap } from './map.js';
 
 export const MODE_NAMES = { simple: 'Simple', kid: '10-year-old', diagram: 'Diagram', all: 'All' };
 const LEVEL = { high: 'Serious', medium: 'Worth fixing', low: 'Minor' };
 
 /** host: { explain(req, onEvent) -> stop, goto(file, start, end), copy(text), chooseAi() } */
 export function createView(el, host) {
-  let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0;
+  let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0, walk = null, walkSoon = false, mapped = null;
   function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false }; }
 
   el.addEventListener('click', (ev) => {
@@ -16,6 +18,7 @@ export function createView(el, host) {
     if (b.dataset.line) return host.goto(facts?.file, +b.dataset.line, +(b.dataset.to || b.dataset.line));
     const act = b.dataset.do;
     if (act === 'mode') { mode = b.dataset.mode; host.onMode?.(mode); start(); }
+    if (act === 'walk') { walkSoon = true; mode = 'diagram'; host.onMode?.(mode); start(); }
     if (act === 'again') start(true);
     if (act === 'ai') host.chooseAi();
     if (act === 'stop') { stop?.(); state.busy = false; render(); }
@@ -27,10 +30,11 @@ export function createView(el, host) {
 
   function start(again = false) {
     stop?.();
+    walk?.stop(); walk = null; mapped = null;
     const id = ++run;
     state = { ...fresh(), busy: true };
     drawn = '';
-    el.querySelectorAll('figure').forEach((f) => f.remove());
+    el.querySelectorAll('.slot').forEach((f) => f.replaceChildren());
     render();
     stop = host.explain({ file: facts.file, start: facts.start, end: facts.end, mode, fresh: again }, (e) => {
       if (id !== run) return;
@@ -46,8 +50,16 @@ export function createView(el, host) {
   function schedule() { if (queued) return; queued = true; setTimeout(() => { queued = false; render(); }, 60); }
 
   const md = (t) => renderMd(t, { total: facts.total });
-  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.how === 'value' ? ', passes it along' : c.how === 'type' ? ', names it' : ''}${c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
+  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.how === 'value' ? ', passes it along' : c.how === 'type' ? ', names it' : ''}${c.checked ? ', <b class="sure" title="Checked by the language tools of your editor">checked</b>' : c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
   const few = (list, n, title, total = list.length) => list.length ? `<div class="fact"><h4>${title}</h4><ul>${list.slice(0, n).map(place).join('')}</ul>${list.length > n ? `<details><summary>${total - n} more</summary><ul>${list.slice(n).map(place).join('')}</ul></details>` : ''}</div>` : '';
+
+  /** Every place the code can be left. The same lines are marked in the editor. */
+  function waysHtml() {
+    const w = facts.ways; if (!w?.exits.length) return '';
+    const at = (n) => `<button class="link" data-line="${n}">line ${n}</button>`;
+    const row = (x) => `<li class="way ${x.kind}">${at(x.line)} ${x.kind === 'error' ? `stops with an error: <code>${esc(x.text)}</code>` : x.kind === 'return' ? `<code>${esc(x.text)}</code>` : esc(x.text)}${x.when ? ` <span class="where">${esc(x.when)}</span>` : ''}</li>`;
+    return `<ul class="ways"><li class="way in">${at(w.entry.line)} starts here</li>${w.exits.slice(0, 8).map(row).join('')}</ul>${w.exits.length > 8 ? `<details><summary>${w.exits.length - 8} more</summary><ul class="ways">${w.exits.slice(8).map(row).join('')}</ul></details>` : ''}${w.cut ? '<p class="quiet">This function is long, so later ways out may be missing.</p>' : ''}`;
+  }
 
   function sections() {
     const s = parseSections(state.text), f = facts, out = [];
@@ -57,13 +69,18 @@ export function createView(el, host) {
     if (mode !== 'kid' && lead) out.push(`<div class="lead">${lead}</div>`);
     if (mode === 'kid' && !state.text && f.plain) out.push(`<div class="lead">${md(f.plain)}</div>`);
 
+    if (simple && f.flow && f.flow.nodes.length > 3) out.push(`<div class="go-walk"><button data-do="walk"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2v12l10-6z" fill="currentColor"/></svg>Walk through it</button><span class="where">${f.ways?.exits.length > 1 ? `Find all ${f.ways.exits.length} ways out` : 'Step by step, in your code'}</span></div>`);
     if (mode === 'diagram') pictures(s);
     if (simple) {
       add('does', 'What it does', s['what it does'] && md(s['what it does']));
       const names = (l) => l.map((n) => `<button class="link" data-line="${n.line}"><code>${esc(n.name)}</code></button> <span class="where">line ${n.line}</span>`).join(', ');
       const flow = [f.needs.length ? `<p class="flowline">Uses ${names(f.needs)} from above.</p>` : '', f.changes.length ? `<p class="flowline">Sets ${names(f.changes)}, used further down.</p>` : ''].join('');
       const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.maybeTotal && !f.symbol.isTest && f.symbol.kind !== 'class' ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
-      add('fits', 'How it fits', [s['how it fits'] && md(s['how it fits']), flow, few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map(place).join('')}</ul></details>` : '', few(f.calls, 4, 'Relies on')].filter(Boolean).join(''));
+      const seen = [...f.calledBy, ...f.calls], sure = seen.filter((c) => c.checked).length;
+      const by = sure ? `<p class="quiet">${sure === seen.length ? 'Every link here was' : `${sure} of ${seen.length} links here were`} checked by your editor.${sure < seen.length ? ' Loupe worked out the rest by reading the code.' : ''}</p>` : '';
+      const map = f.symbol && (f.calledBy.length || f.calls.length) ? '<div class="slot" data-slot="map"></div>' : '';
+      add('fits', 'How it fits', [by, s['how it fits'] && md(s['how it fits']), flow, map, map ? '' : few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map(place).join('')}</ul></details>` : '', f.selfCall ? `<p>It calls itself on <button class="link" data-line="${f.selfCall}">line ${f.selfCall}</button>.</p>` : '', map ? `<details><summary>As a list, with every line</summary>${few(f.calledBy, 25, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal)}${few(f.calls, 25, 'Relies on')}</details>` : few(f.calls, 4, 'Relies on'), f.unclear?.length ? `<details class="maybe"><summary>${f.unclear.length} ${f.unclear.length === 1 ? 'call here' : 'calls here'} Loupe cannot follow for certain.</summary><ul>${f.unclear.map((u) => `<li><code>${esc(u.name)}</code> on <button class="link" data-line="${u.at}">line ${u.at}</button> <span class="where">may be ${u.could.map((x) => `${esc(x.name)} (${esc(x.file)}:${x.line})`).join(' or ')}${u.total > u.could.length ? ` or ${u.total - u.could.length} more` : ''}</span></li>`).join('')}</ul></details>` : ''].filter(Boolean).join(''));
+      add('ways', 'Way in and ways out', waysHtml());
       add('idea', 'The idea behind it', s['the idea behind it'] && md(s['the idea behind it']));
       add('risks', 'Watch out', risks(s['watch out']));
       add('tests', 'Tests', tests(s.tests));
@@ -80,7 +97,7 @@ export function createView(el, host) {
       const flow = f.diagrams.flow, own = /```mermaid\s*([^]*?)```/.exec(sec.picture ?? '')?.[1];
       if (flow || own) out.push(`<section data-id="flow"><h3>How it runs</h3><div class="slot" data-slot="flow"></div>${flow ? `<p class="under">${flow && sec.labels ? `<button class="link" data-do="labels">${labelsPlain ? 'Show the code in the boxes' : 'Show plain words in the boxes'}</button>` : ''}<span class="where">Drawn from the code itself.${f.flow?.truncated ? ' Long function: the last steps are left out.' : ''}</span></p>` : '<p class="under"><span class="where">Drawn by the AI.</span></p>'}</section>`);
       add('reading', 'Reading the picture', sec['reading the picture'] && md(sec['reading the picture']));
-      if (f.diagrams.fit) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="fit"></div></section>');
+      if (mode === 'diagram' && (f.calledBy.length || f.calls.length)) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="map"></div></section>');
       if (!flow && !own && !f.diagrams.fit && !state.busy) out.push('<p class="quiet">There is nothing to draw for this selection. Select a whole function.</p>');
     }
     return out.join('');
@@ -111,7 +128,7 @@ export function createView(el, host) {
   function tests(ai) {
     const f = facts;
     if (!f.symbol || f.symbol.kind === 'class' && !f.tests.length || f.isTestFile) return ai ? md(ai) : '';
-    const list = f.tests.map((t) => `<li><button class="link" data-file="${esc(t.file)}" data-at="${t.line}">${esc(t.name)}</button> <span class="where">${t.inputs.length ? `tries <code>${esc(t.inputs[0])}</code>${t.inputs.length > 1 ? ` and ${t.inputs.length - 1} more` : ''}` : `reaches it through ${esc(t.via.join(', '))}`}</span></li>`);
+    const list = f.tests.map((t) => `<li><button class="link" data-file="${esc(t.file)}" data-at="${t.line}">${esc(t.name)}</button> <span class="where">${t.inputs.length ? `tries <code>${esc(t.inputs[0])}</code>${t.inputs.length > 1 ? ` and ${t.inputs.length - 1} more` : ''}` : `may reach it through ${esc(t.via.join(', '))}`}</span></li>`);
     const have = list.length ? `<ul>${list.slice(0, 5).join('')}</ul>${f.testsTotal > 5 ? `<details><summary>${f.testsTotal - 5} more</summary><ul>${list.slice(5).join('')}</ul></details>` : ''}` : f.testsMaybe ? `<p class="none">No test could be tied to this code. Test files have ${f.testsMaybe} ${f.testsMaybe === 1 ? 'call' : 'calls'} to something with this name, so it may still be tested.</p>` : '<p class="none">No test in this codebase reaches this code.</p>';
     const tryIt = !ai && f.edgeCases.length ? `<h4>Try to break it with</h4><ul>${f.edgeCases.map((e) => `<li><code>${esc(e.input)}</code>: ${esc(e.try)}. <span class="where">${esc(e.why)}</span></li>`).join('')}</ul>` : '';
     return have + (ai ? md(ai) : '') + tryIt;
@@ -142,6 +159,8 @@ export function createView(el, host) {
     body.scrollTop = top;
     set('.v-foot', `<button class="solid" data-do="copy">Copy</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
     if (mode === 'diagram' || mode === 'all') draw();
+    const spot = el.querySelector('[data-slot=map]');
+    if (spot && mapped !== facts) { mapped = facts; spot.replaceChildren(document.createElement('div')); drawMap(spot.firstChild, facts, { goto: (file, line) => host.goto(file, line, line), look: host.look }); }
   }
   function set(q, html) { const n = el.querySelector(q); if (n.__h !== html) { n.innerHTML = html; n.__h = html; } }
 
@@ -161,8 +180,9 @@ export function createView(el, host) {
     if (id !== run) return;
     const flow = f.diagrams.flow ? relabel(f.diagrams.flow, map) : own;
     const slot = (n) => () => el.querySelector(`[data-slot="${n}"]`);
-    if (flow) await drawInto(slot('flow'), flow, 'How this code runs, step by step', (n) => { const box = f.flow?.nodes.find((x) => x.id === n); if (box?.line) host.goto(f.file, box.line, box.end); }, !f.diagrams.flow);
-    if (f.diagrams.fit && id === run) await drawInto(slot('fit'), f.diagrams.fit, 'What uses this code and what it relies on');
+    if (f.diagrams.flow && f.flow) walk ??= createWalk(f.flow, { ways: f.ways, shape: f.shape, at: (n, moved) => { if (!n) host.walk?.(null); else if (n.line && moved) host.walk?.({ file: f.file, start: n.line, end: n.kind === 'start' ? n.line : Math.min(n.end ?? n.line, n.line + 30), kind: n.kind, text: n.text }); } });
+    if (flow) await drawInto(slot('flow'), flow, 'How this code runs, step by step', f.diagrams.flow ? walk : null);
+    if (walkSoon && walk && id === run) { walkSoon = false; el.querySelector('[data-slot=flow]')?.scrollIntoView({ block: 'start' }); walk.play(); }
   }
 
   function asText() {
@@ -182,8 +202,9 @@ export function createView(el, host) {
   }
 
   return {
+    update(f) { if (!facts || f.file !== facts.file || f.start !== facts.start || f.end !== facts.end) return; facts = f; schedule(); }, // better facts came in; the words stay
     show(f, m) { facts = f; if (m) mode = m; el.querySelector('.v-body')?.scrollTo(0, 0); start(); },
-    close() { stop?.(); run++; facts = null; },
+    close() { stop?.(); walk?.stop(); walk = null; run++; facts = null; },
     get facts() { return facts; }, get mode() { return mode; }, asText,
   };
 }

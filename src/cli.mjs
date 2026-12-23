@@ -3,6 +3,7 @@ import v8 from 'node:v8';
 import { spawn } from 'node:child_process';
 import { setWasmDir } from './core/parser.mjs';
 import { Engine, MODES } from './core/engine.mjs';
+import { exploreText } from './core/explore.mjs';
 import { startServer } from './server.mjs';
 import { getProvider } from './core/ai.mjs';
 
@@ -11,6 +12,7 @@ const HELP = `Loupe: understand code you did not write.
   loupe [folder]                          open the app on a folder
   loupe [folder] --at src/app.py:10-20    open it on some lines
   loupe explain <file>[:10-20] [--mode simple|kid|diagram|all] [--no-ai | --json]
+  loupe explore [folder or file]          what it is for, what is inside, who uses it
   loupe review [branch]                   list changed code, riskiest first
   loupe mcp [folder]                      run as an MCP server
 
@@ -41,6 +43,7 @@ async function main() {
     if (json) { delete f.diagrams; return console.log(JSON.stringify(f, null, 1)); }
     console.log(`\n${f.file}:${f.start}${f.end > f.start ? `-${f.end}` : ''}${f.symbol ? `  in ${f.symbol.name}` : ''}\n${f.plain ?? ''}`);
     if (f.calledBy.length) console.log(`\nUsed by\n${f.calledBy.map((c) => `  ${c.name}  ${c.file}:${c.line}`).join('\n')}`);
+    if (f.maybeTotal) console.log(`\nCannot tell: ${f.maybeTotal} more ${f.maybeTotal === 1 ? 'place calls' : 'places call'} something with this name\n${f.maybe.map((c) => `  ${c.name}  ${c.file}:${c.line}`).join('\n')}`);
     if (f.pitfalls.length) console.log(`\nPitfalls\n${f.pitfalls.map((p) => `  [${p.severity}] L${p.line} ${p.title}. ${p.fix}`).join('\n')}`);
     if (!f.isTestFile && f.symbol) console.log(`\nTests: ${f.tests.map((x) => `${x.name} (${x.file}:${x.line})`).join(', ') || 'none found'}`);
     if (mode === 'diagram' && f.diagrams.flow) console.log(`\n${f.diagrams.flow}`);
@@ -48,6 +51,16 @@ async function main() {
     if (!provider) return console.log(noAi ? '' : '\nNo AI is set up, so this is what Loupe can tell on its own.');
     console.log(`\n--- ${provider.label} ---\n`);
     await e.explain({ ...t, mode, provider, onText: (x) => process.stdout.write(x) });
+    return console.log();
+  }
+  if (cmd === 'explore') {
+    const e = await new Engine(process.cwd()).open(), v = await e.explore(arg ?? '');
+    if (json) return console.log(JSON.stringify(v, null, 1));
+    console.log(`\n${exploreText(v)}`);
+    const provider = noAi ? null : await getProvider();
+    if (!provider) return;
+    console.log(`\n--- ${provider.label} ---\n`);
+    await e.explainExplore({ explore: arg ?? '', mode, provider, onText: (x) => process.stdout.write(x) });
     return console.log();
   }
   if (cmd === 'review') {

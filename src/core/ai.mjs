@@ -1,9 +1,9 @@
 // The AI behind the words. Loupe works with whichever of these is available; none is required.
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { homeDir } from './cache.mjs';
+import { CLIS, has, pretty, runCli } from './clis.mjs';
 
 const configPath = () => path.join(homeDir(), 'config.json');
 export function loadConfig() { try { return JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { return {}; } }
@@ -46,6 +46,12 @@ async function post(name, url, headers, body, signal) {
   return res;
 }
 
+async function get(url, headers) {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`It answered ${r.status}.`);
+  return r.json();
+}
+
 async function sse(res, pick, onText) {
   let text = '';
   for await (const l of chunks(res)) {
@@ -61,20 +67,11 @@ async function sse(res, pick, onText) {
 }
 
 const PROVIDERS = {
-  'claude-code': {
-    label: 'Claude Code', note: 'Uses your Claude subscription. No key needed.', defaultModel: 'haiku',
-    available: () => new Promise((ok) => {
-      const p = spawn('claude', ['--version'], { shell: process.platform === 'win32', stdio: 'ignore', windowsHide: true });
-      const t = setTimeout(() => { p.kill(); ok(false); }, 8000);
-      p.on('error', () => { clearTimeout(t); ok(false); });
-      p.on('exit', (c) => { clearTimeout(t); ok(c === 0); });
-    }),
-    stream: ({ system, user }, { onText, signal, model }) => claudeCli(system, user, model, onText, signal),
-  },
+  ...Object.fromEntries(Object.entries(CLIS).map(([id, c]) => [id, { label: c.label, note: c.note, defaultModel: c.defaultModel, caution: c.caution, setUp: c.setUp, auto: !!c.auto, program: true, available: () => has(c.cmd), models: () => c.models(), stream: (msg, o) => runCli(id, msg, o) }])),
   ollama: {
-    label: 'Ollama', note: 'Runs on this computer. Your code never leaves it.', defaultModel: '',
+    label: 'Ollama', note: 'Runs on this computer. Your code never leaves it', defaultModel: '', auto: true,
     available: async (cfg) => (await ollamaModels(cfg)).length > 0,
-    models: (cfg) => ollamaModels(cfg),
+    models: async (cfg) => { const l = await ollamaTags(cfg); return l.map((m) => ({ id: m.name, name: m.name, note: [m.details?.parameter_size, m.details?.quantization_level].filter(Boolean).join(', ') })); },
     async stream({ system, user }, { onText, signal, model, cfg }) {
       const names = await ollamaModels(cfg);
       const use = model || names.find((n) => /coder/.test(n)) || names.find((n) => /qwen|llama|gemma|mistral|phi|deepseek|gpt-oss/.test(n)) || names[0];
@@ -86,27 +83,30 @@ const PROVIDERS = {
     },
   },
   anthropic: {
-    label: 'Claude API', note: 'Needs an Anthropic API key. Billed per use.', defaultModel: 'claude-haiku-5-5', keyName: 'anthropicKey',
+    label: 'Claude API', note: 'Needs an Anthropic key, billed per use', auto: true, defaultModel: 'claude-haiku-5-5', keyName: 'anthropicKey',
     available: async (cfg) => !!key(cfg, 'anthropicKey', 'ANTHROPIC_API_KEY'),
+    models: async (cfg) => (await get('https://api.anthropic.com/v1/models?limit=50', { 'x-api-key': key(cfg, 'anthropicKey', 'ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01' })).data.map((m) => ({ id: m.id, name: m.display_name ?? pretty(m.id) })),
     async stream({ system, user }, { onText, signal, model, cfg }) {
       const res = await post('Claude', 'https://api.anthropic.com/v1/messages', { 'x-api-key': key(cfg, 'anthropicKey', 'ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01' }, { model, max_tokens: 4096, stream: true, system, messages: [{ role: 'user', content: user }] }, signal);
       return sse(res, (j) => j.type === 'content_block_delta' ? j.delta?.text : '', onText);
     },
   },
   gemini: {
-    label: 'Gemini', note: 'Needs a Google AI Studio key.', defaultModel: 'gemini-flash-latest', keyName: 'geminiKey',
+    label: 'Gemini', note: 'Needs a Google AI Studio key', auto: true, defaultModel: 'gemini-flash-latest', keyName: 'geminiKey',
     available: async (cfg) => !!key(cfg, 'geminiKey', 'GEMINI_API_KEY', 'GOOGLE_API_KEY'),
+    models: async (cfg) => (await get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': key(cfg, 'geminiKey', 'GEMINI_API_KEY', 'GOOGLE_API_KEY') })).models.filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/.test(m.name) && !/image|tts|audio|embed/.test(m.name)).map((m) => ({ id: m.name.replace('models/', ''), name: m.displayName ?? m.name })),
     async stream({ system, user }, { onText, signal, model, cfg }) {
       const res = await post('Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { 'x-goog-api-key': key(cfg, 'geminiKey', 'GEMINI_API_KEY', 'GOOGLE_API_KEY') }, { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }] }, signal);
       return sse(res, (j) => j.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? '').join(''), onText);
     },
   },
   openai: {
-    label: 'OpenAI-compatible', note: 'OpenAI, OpenRouter, Groq, LM Studio and others. Set the address and model.', defaultModel: '', keyName: 'openaiKey', hasUrl: true,
+    label: 'OpenAI-compatible', note: 'OpenAI, OpenRouter, Groq, LM Studio and others. Set the address and model.', defaultModel: '', auto: true, keyName: 'openaiKey', hasUrl: true,
     available: async (cfg) => !!(cfg.openaiUrl && cfg.models?.openai),
+    models: async (cfg) => { const k = cfg.own ? cfg.openaiKey : key(cfg, 'openaiKey', 'OPENAI_API_KEY'); return (await get(`${cfg.openaiUrl.replace(/\/+$/, '')}/models`, k ? { authorization: `Bearer ${k}` } : {})).data.filter((m) => !/embed|whisper|tts|dall-e|image|moderation|realtime|transcribe/.test(m.id)).map((m) => ({ id: m.id, name: m.name ?? pretty(m.id) })).sort((a, b) => a.id < b.id ? -1 : 1); },
     async stream({ system, user }, { onText, signal, model, cfg }) {
       if (!cfg.openaiUrl || !model) throw new Error('Set the address and the model name first.');
-      const k = key(cfg, 'openaiKey', 'OPENAI_API_KEY');
+      const k = cfg.own ? cfg.openaiKey : key(cfg, 'openaiKey', 'OPENAI_API_KEY'); // an AI you added never gets a key meant for another
       const res = await post('The AI service', `${cfg.openaiUrl.replace(/\/+$/, '')}/chat/completions`, k ? { authorization: `Bearer ${k}` } : {}, { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, signal);
       return sse(res, (j) => j.choices?.[0]?.delta?.content, onText);
     },
@@ -114,66 +114,76 @@ const PROVIDERS = {
 };
 
 const ollamaUrl = (cfg) => (cfg.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
-async function ollamaModels(cfg) {
-  try { const r = await fetch(`${ollamaUrl(cfg)}/api/tags`, { signal: AbortSignal.timeout(1500) }); return (await r.json()).models.map((m) => m.name).filter((n) => !/embed|bge|minilm/.test(n)); } catch { return []; }
+async function ollamaTags(cfg) {
+  try { const r = await fetch(`${ollamaUrl(cfg)}/api/tags`, { signal: AbortSignal.timeout(1500) }); return (await r.json()).models.filter((m) => !/embed|bge|minilm/.test(m.name)); } catch { return []; }
 }
+const ollamaModels = async (cfg) => (await ollamaTags(cfg)).map((m) => m.name);
 
-function claudeCli(system, user, model, onText, signal, plain = false) {
-  return new Promise((ok, fail) => {
-    const win = process.platform === 'win32';
-    const q = (s) => win ? `"${s}"` : s; // fixed words only; the code itself always goes through stdin
-    if (!/^[\w.[\]-]+$/.test(model)) return fail(new Error('That model name is not valid.'));
-    const args = ['-p', '--model', model, ...(plain ? [] : ['--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', q(''), '--strict-mcp-config', '--no-session-persistence', '--system-prompt', q('You explain code to human reviewers. Follow the rules in the message.')])];
-    const env = { ...process.env };
-    delete env.CLAUDECODE;
-    const p = spawn('claude', args, { cwd: os.tmpdir(), env, shell: win, windowsHide: true });
-    let text = '', final = '', err = '', buf = '', raw = '';
-    const stop = () => { if (win) spawn('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else p.kill(); };
-    const timer = setTimeout(() => { stop(); fail(new Error('Claude Code took too long to answer.')); }, TIMEOUT);
-    signal?.addEventListener('abort', stop, { once: true });
-    p.on('error', () => { clearTimeout(timer); fail(new Error('Claude Code was not found. Install it, or pick another AI.')); });
-    p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
-    p.stdout.on('data', (d) => {
-      raw += d;
-      if (plain) { text += d; onText(d); return; }
-      buf += d;
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const l of lines) {
-        let j; try { j = JSON.parse(l); } catch { continue; }
-        const t = j.type === 'stream_event' && j.event?.type === 'content_block_delta' ? j.event.delta?.text : '';
-        if (t) { text += t; onText(t); }
-        if (j.type === 'result') { if (j.is_error) err ||= String(j.result ?? j.subtype ?? ''); else final = j.result ?? ''; }
-      }
-    });
-    p.stderr.on('data', (d) => { err += d; });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      if (signal?.aborted) return fail(Object.assign(new Error('Stopped.'), { name: 'AbortError' }));
-      if (code === 0 && (text || final) ) { if (!text) onText(final); return ok(text || final); }
-      if (!plain && /unknown option|unrecognized/i.test(err + raw)) return claudeCli(system, user, model, onText, signal, true).then(ok, fail);
-      const why = (err || raw).trim();
-      fail(new Error(/log ?in|auth|sign/i.test(why) ? 'Claude Code is installed but not signed in. Run "claude" once in a terminal and sign in.' : `Claude Code could not answer. ${why.slice(0, 200)}`));
-    });
-    p.stdin.on('error', () => {});
-    p.stdin.end(`${system}\n\n${user}`);
-  });
-}
-
-const ORDER = ['claude-code', 'anthropic', 'gemini', 'openai', 'ollama'];
+const ORDER = ['claude-code', 'copilot', 'codex', 'opencode', 'antigravity', 'anthropic', 'gemini', 'openai', 'ollama'];
 let found = null;
+const names = new Map(); // what each model is called, learnt from the lists
+
+/** The AIs a person added: { id: 'own-1', label, url, model, key }. */
+const own = (cfg) => (cfg.own ?? []).filter((x) => /^own-\d+$/.test(x.id));
+const asOpenAi = (o) => ({ own: true, openaiUrl: o.url, openaiKey: o.key });
+const ownRow = (o) => ({ id: o.id, label: o.label, note: o.url.replace(/^https?:\/\//, ''), available: !!(o.url && o.model), model: o.model ?? '', needsKey: true, hasKey: !!o.key, hasUrl: true, url: o.url, custom: true });
+const good = (url) => { let u; try { u = new URL(url); } catch { /* below */ } if (!u || !/^https?:$/.test(u.protocol)) throw new Error('The address must start with http:// or https://'); if (u.username || u.password) throw new Error('Put the key in the Key box, not in the address.'); return url.replace(/\/+$/, '').replace(/\/chat\/completions$/, ''); };
+
+/** Everything the settings page shows. Keys never leave this file; the page only learns whether there is one. */
+export async function aiView(refresh = true, cfg = loadConfig()) {
+  const cur = await getProvider(cfg), list = (await listProviders(cfg, refresh)).filter((p) => p.id !== 'openai' || cfg.openaiUrl);
+  return { list: list.map((p) => p.id === 'openai' ? { ...p, url: cfg.openaiUrl } : p), choice: cfg.provider ?? 'auto', notes: cfg.notes ?? '', current: cur && { id: cur.id, label: cur.label, model: cur.model, modelName: cur.modelName } };
+}
+export async function aiSave(b) {
+  const cfg = loadConfig(), patch = {}, keys = { anthropic: 'anthropicKey', gemini: 'geminiKey', openai: 'openaiKey' }, mine = own(cfg);
+  if (b.notes !== undefined) patch.notes = String(b.notes).trim().slice(0, 1000);
+  if (b.use) { if (!['auto', 'none'].includes(b.use) && !(await listProviders(cfg)).some((p) => p.id === b.use)) throw new Error('That AI is not in the list.'); patch.provider = b.use; }
+  if (b.add) {
+    if (!b.url) throw new Error('Fill in the address first.');
+    const url = good(b.url), id = `own-${Math.max(0, ...mine.map((x) => +x.id.slice(4))) + 1}`;
+    patch.own = [...mine, { id, label: b.label || new URL(url).hostname, url, model: b.model || '', ...(b.key ? { key: b.key } : {}) }];
+    if (b.model) patch.provider = id;
+  } else if (b.id && mine.some((x) => x.id === b.id)) {
+    patch.own = b.remove ? mine.filter((x) => x.id !== b.id) : mine.map((x) => x.id !== b.id ? x : { ...x, ...(b.label ? { label: b.label } : {}), ...(b.url ? { url: good(b.url) } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.key !== undefined ? { key: b.key || undefined } : {}) });
+    if (b.remove && cfg.provider === b.id) patch.provider = 'auto';
+    // A key belongs to one address. A new address does not get the old key.
+    const was = mine.find((x) => x.id === b.id), now = patch.own.find((x) => x.id === b.id);
+    if (now && b.key === undefined && new URL(now.url).origin !== new URL(was.url).origin) delete now.key;
+  } else if (b.id) {
+    if (!PROVIDERS[b.id]) throw new Error('That AI is not in the list.');
+    if (b.model !== undefined) { patch.models = { ...cfg.models, [b.id]: b.model || undefined }; const n = names.get(b.id)?.get(b.model); if (n && !CLIS[b.id]?.auto) patch.names = { ...cfg.names, [b.model]: n }; }
+    if (b.key !== undefined && keys[b.id]) patch[keys[b.id]] = b.key;
+    if (b.url && b.id === 'openai') { patch.openaiUrl = good(b.url); if (b.key === undefined && cfg.openaiUrl && new URL(patch.openaiUrl).origin !== new URL(cfg.openaiUrl).origin) patch.openaiKey = ''; }
+  }
+  return aiView(!b.use, saveConfig(patch)); // only a change of settings can change what is ready
+}
+export async function aiModels(id, cfg = loadConfig()) {
+  const o = own(cfg).find((x) => x.id === id);
+  const l = o ? await PROVIDERS.openai.models(asOpenAi(o)) : await PROVIDERS[id]?.models?.(cfg) ?? [];
+  names.set(id, new Map(l.map((m) => [m.id, m.name])));
+  return l;
+}
+export async function aiTest(p) {
+  p ??= await getProvider();
+  if (!p) throw new Error('No AI is ready yet.');
+  let text = ''; const ac = AbortSignal.timeout(60_000);
+  text = await p.stream({ system: 'You are a connection test.', user: 'Reply with exactly one word: Ready' }, { onText: () => {}, signal: ac });
+  if (!text?.trim()) throw new Error('It connected but sent nothing back. Try another model.');
+  return { text, model: p.modelName ?? '' };
+}
 
 export async function listProviders(cfg = loadConfig(), refresh = false) {
   if (refresh || !found) found = null;
   const on = found ??= await Promise.all(ORDER.map((id) => PROVIDERS[id].available(cfg).catch(() => false)));
-  return ORDER.map((id, i) => { const p = PROVIDERS[id]; return { id, label: p.label, note: p.note, available: on[i], model: cfg.models?.[id] ?? p.defaultModel, needsKey: !!p.keyName, hasKey: !!(p.keyName && cfg[p.keyName]), hasUrl: !!p.hasUrl }; });
+  return ORDER.map((id, i) => { const p = PROVIDERS[id]; return { id, label: p.label, note: p.note, available: on[i], model: cfg.models?.[id] ?? p.defaultModel, modelName: names.get(id)?.get(cfg.models?.[id] ?? p.defaultModel) ?? cfg.names?.[cfg.models?.[id] ?? p.defaultModel] ?? pretty(cfg.models?.[id] ?? p.defaultModel), auto: !!p.auto, program: !!p.program, caution: p.caution, setUp: p.setUp, needsKey: !!p.keyName, hasKey: !!(p.keyName && cfg[p.keyName]), hasUrl: !!p.hasUrl }; }).concat(own(cfg).map(ownRow));
 }
 
 /** The chosen AI, or the first one that works. Null means explain without AI. */
 export async function getProvider(cfg = loadConfig()) {
   if (cfg.provider === 'none') return null;
   const list = await listProviders(cfg);
-  const pick = cfg.provider && cfg.provider !== 'auto' ? list.find((p) => p.id === cfg.provider) : list.find((p) => p.available);
+  const pick = cfg.provider && cfg.provider !== 'auto' ? list.find((p) => p.id === cfg.provider) : list.find((p) => p.available && (p.auto || p.custom)); // code is not sent to a tool nobody chose
   if (!pick) return null;
-  return { id: pick.id, label: pick.label, model: pick.model, stream: (msg, o) => PROVIDERS[pick.id].stream(msg, { ...o, model: pick.model, cfg }) };
+  const out = { id: pick.id, label: pick.label, model: pick.model, modelName: pick.modelName ?? pick.model, stream: (msg, o) => { const mine = own(cfg).find((x) => x.id === pick.id); return PROVIDERS[mine ? 'openai' : pick.id].stream(msg, { ...o, model: pick.model, cfg: mine ? asOpenAi(mine) : cfg, onModel: (m) => { out.modelName = m; out.onModel?.(m); } }); } };
+  return out;
 }

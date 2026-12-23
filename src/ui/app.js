@@ -1,6 +1,7 @@
 import hljs from 'highlight.js';
 import { createView } from './view.js';
-import { renderOverview } from './overview.js';
+import { renderExplore, renderOverview } from './overview.js';
+import { renderAi } from './aipage.js';
 import { esc, renderMd } from './md.js';
 
 const $ = (q) => document.querySelector(q);
@@ -36,8 +37,16 @@ let reqId = 0;
 const card = $('#card');
 const view = createView(card, {
   explain: stream, copy: copyText, chooseAi: () => openAi(),
-  goto: (f, a, b) => go(f, a, b, false), onMode: (m) => store.set('mode', m),
+  goto: (f, a, b) => go(f, a, b, false), look: (file, line) => api('look', { file, line }), walk: walkTo, onMode: (m) => store.set('mode', m),
 });
+/** The line the walk is on. */
+async function walkTo(w) {
+  for (const e of code.querySelectorAll('.ln.walked')) e.classList.remove('walked');
+  if (!w) return;
+  if (w.file !== S.cur) await openFile(w.file);
+  for (let i = w.start; i <= w.end; i++) lineEl(i)?.classList.add('walked');
+  scrollTo(w.start);
+}
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); } catch {
     const x = document.createElement('textarea'); x.value = t; x.style.position = 'fixed'; document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); if (!ok) throw new Error('copy');
@@ -212,14 +221,14 @@ function buildTree() {
     let name = k.slice(1), node = d[k], full = `${base}${name}`;
     for (let only = Object.keys(node); only.length === 1 && only[0][0] === '/'; only = Object.keys(node)) { name += only[0]; full += only[0]; node = node[only[0]]; }
     const o = S.open.has(full);
-    return `<button role="treeitem" class="dir" data-d="${esc(full)}" aria-expanded="${o}" title="${esc(full)}">${esc(name)}</button>${o ? `<div class="kids" role="group">${draw(node, `${full}/`)}</div>` : ''}`;
+    return `<button role="treeitem" class="dir" data-d="${esc(full)}" aria-expanded="${o}" title="${esc(full)}">${esc(name)}</button><button class="peek" data-x="${esc(full)}" title="Explore this folder with Loupe" aria-label="Explore ${esc(name)}">explain</button>${o ? `<div class="kids" role="group">${draw(node, `${full}/`)}</div>` : ''}`;
   }).join('');
   const q = $('#search').value.trim().toLowerCase();
   if (q) { const hit = S.files.filter((f) => f.toLowerCase().includes(q)).slice(0, 80); $('#tree').innerHTML = hit.map((f) => `<button role="treeitem" data-f="${esc(f)}" title="${esc(f)}">${esc(f.split('/').slice(-2).join('/'))}</button>`).join('') || '<div class="msg">No file has that in its name.</div>'; } else $('#tree').innerHTML = draw(root, '');
   markTree();
 }
 function markTree() { for (const b of document.querySelectorAll('#tree [data-f]')) b.setAttribute('aria-current', b.dataset.f === S.cur); }
-$('#tree').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.d) { S.open.has(b.dataset.d) ? S.open.delete(b.dataset.d) : S.open.add(b.dataset.d); buildTree(); } else { closeCard(); go(b.dataset.f); } };
+$('#tree').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.x) { explore(b.dataset.x); } else if (b.dataset.d) { S.open.has(b.dataset.d) ? S.open.delete(b.dataset.d) : S.open.add(b.dataset.d); buildTree(); } else { closeCard(); go(b.dataset.f); } };
 $('#search').oninput = buildTree;
 
 /* ---------- pages ---------- */
@@ -232,9 +241,10 @@ function showPage(html) {
 }
 const say = (t) => showPage(`<h2>That did not work</h2><p>${esc(t)}</p>`);
 $('#page').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-file],[data-act],[data-do=big]');
+  const b = e.target.closest('[data-explore],[data-file],[data-act],[data-do=big]');
   if (!b) return;
-  if (b.dataset.file) go(b.dataset.file, +b.dataset.at, +(b.dataset.to || b.dataset.at));
+  if (b.dataset.explore !== undefined) explore(b.dataset.explore);
+  else if (b.dataset.file) go(b.dataset.file, +b.dataset.at, +(b.dataset.to || b.dataset.at));
   else if (b.dataset.do) b.closest('figure').classList.toggle('big'); else ({ open: openFolder, paste: openPaste, ai: openAi })[b.dataset.act]();
 });
 function welcome() {
@@ -243,6 +253,12 @@ function welcome() {
 function projectHome() {
   showPage(`<h2>${esc(S.name)}</h2><p>Pick a file on the left, then point at a line. Click a line or drag over several to have them explained.</p><p>New here? Start with <strong>Whole project</strong> above. Reviewing someone's work, or an AI's? Use <strong>What changed</strong>.</p>`);
 }
+async function explore(p) {
+  let v; try { v = await api('explore', { path: p }); } catch (e) { return say(e.message); }
+  showPage('');
+  pageStop = renderExplore($('#page .inner'), v, (on) => stream({ explore: p, mode: store.get('mode') === 'kid' ? 'kid' : 'simple' }, on));
+}
+$('#tree').addEventListener('contextmenu', (e) => { const b = e.target.closest('button'); if (b) { e.preventDefault(); explore(b.dataset.d ?? b.dataset.f); } });
 $('#b-overview').onclick = async () => {
   if (!S.root) return welcome();
   showPage('<p class="wait"><span class="dot"></span>Reading the whole project</p>');
@@ -295,22 +311,9 @@ async function openPaste() {
 $('#folder').onclick = openFolder; $('#b-paste').onclick = openPaste; $('#b-ai').onclick = () => openAi();
 async function refreshAi(d) { d ??= await api('ai'); $('#b-ai').textContent = d.current ? `AI: ${d.current.label}` : 'Choose an AI'; return d; }
 async function openAi() {
-  let d; try { d = await refreshAi(await api('ai', { refresh: true })); } catch (e) { return say(e.message); }
-  const row = (id, label, note, on) => `<label class="ai"><input type="radio" name="ai" value="${id}" ${d.choice === id ? 'checked' : ''}><span>${esc(label)}${on ? ' <em>ready</em>' : ''}</span><small>${esc(note)}</small></label>`;
-  $('#ai-list').innerHTML = row('auto', 'Pick for me', d.current ? `Right now that is ${d.current.label}.` : 'Uses the first one below that is ready.') + d.list.map((p) => row(p.id, p.label, p.note, p.available)).join('') + row('none', 'No AI', 'Only what Loupe can work out by itself.');
-  const more = () => {
-    const p = d.list.find((x) => x.id === $('#ai-list input:checked')?.value);
-    $('#ai-more').innerHTML = p ? `${p.hasUrl ? `<label for="ai-url">Address</label><input id="ai-url" value="${esc(d.openaiUrl)}" placeholder="https://api.openai.com/v1">` : ''}<label for="ai-model">Model</label><input id="ai-model" value="${esc(p.model)}" placeholder="${p.id === 'ollama' ? 'Best one installed' : 'Model name'}" spellcheck="false">${p.needsKey ? `<label for="ai-key">Key${p.hasKey ? ' (one is saved; leave empty to keep it)' : ''}</label><input id="ai-key" type="password" autocomplete="off"><p class="where">Saved in a settings file on this computer, and sent only to this AI.</p>` : ''}` : '';
-  };
-  $('#ai-list').onchange = more; more();
-  dialog('#d-ai', async () => {
-    const id = $('#ai-list input:checked')?.value ?? 'auto';
-    const n = await api('saveAi', { provider: id, model: $('#ai-model')?.value.trim(), apiKey: $('#ai-key')?.value.trim() || undefined, url: $('#ai-url')?.value.trim() });
-    const p = n.list.find((x) => x.id === id);
-    if (p && !p.available) throw new Error(p.needsKey && !p.hasKey && !p.hasUrl ? 'Paste a key for it first.' : p.hasUrl ? 'Fill in the address and the model.' : `${p.label} was not found on this computer.`);
-    refreshAi(n);
-    if (!card.hidden && view.facts) view.show(view.facts);
-  });
+  const back = S.cur ? () => { showPage(null); if (S.a) explain(); } : null;
+  showPage('');
+  await renderAi($('#page .inner'), async (op, body) => { const r = await api('aiPage', { op, body }); return op === 'models' ? r.list : r; }, { back, changed: () => refreshAi() });
 }
 
 /* ---------- start ---------- */

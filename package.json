@@ -2,7 +2,7 @@
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
   "description": "Point at code and read what it means: plain English, for a 10-year-old, or as a diagram. With pitfalls, tests and edge cases.",
-  "version": "1.1.0",
+  "version": "1.5.0",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",
@@ -72,7 +72,7 @@
       },
       {
         "command": "loupe.chooseAi",
-        "title": "Choose an AI",
+        "title": "AI and models (settings)",
         "category": "Loupe"
       },
       {
@@ -84,6 +84,30 @@
         "command": "loupe.copyHover",
         "title": "Copy the popup",
         "category": "Loupe"
+      },
+      {
+        "command": "loupe.nextStop",
+        "title": "Go to the next entry or exit",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.clearMarks",
+        "title": "Clear the marks in the code",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.explore",
+        "title": "Explore with Loupe"
+      },
+      {
+        "command": "loupe.agent",
+        "title": "Open the Loupe agent",
+        "category": "Loupe",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "loupe.agentHere",
+        "title": "Ask the Loupe agent about this"
       }
     ],
     "keybindings": [
@@ -97,6 +121,22 @@
         "command": "loupe.toggle",
         "key": "ctrl+alt+l",
         "mac": "cmd+alt+l"
+      },
+      {
+        "command": "loupe.nextStop",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "when": "loupe.marked"
+      },
+      {
+        "command": "loupe.clearMarks",
+        "key": "escape",
+        "when": "loupe.marked && editorTextFocus && !suggestWidgetVisible && !findWidgetVisible && !editorHasSelection && !editorHasMultipleSelections && !renameInputVisible && !inSnippetMode && !parameterHintsVisible"
+      },
+      {
+        "command": "loupe.agent",
+        "key": "ctrl+alt+g",
+        "mac": "cmd+alt+g"
       }
     ],
     "menus": {
@@ -135,6 +175,29 @@
         {
           "command": "loupe.copyHover",
           "when": "false"
+        },
+        {
+          "command": "loupe.agentHere",
+          "when": "false"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "loupe.explore",
+          "when": "resourceScheme == file",
+          "group": "navigation@9"
+        },
+        {
+          "command": "loupe.agentHere",
+          "when": "resourceScheme == file",
+          "group": "navigation@10"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "loupe.explore",
+          "when": "resourceScheme == file",
+          "group": "1_loupe@1"
         }
       ]
     },
@@ -149,6 +212,10 @@
     },
     "views": {
       "loupe": [
+        {
+          "id": "loupe.home",
+          "name": "Start here"
+        },
         {
           "id": "loupe.review",
           "name": "What to review first"
@@ -179,6 +246,26 @@
           "default": 600,
           "minimum": 200,
           "description": "How long to wait after you select code before explaining it, in milliseconds."
+        },
+        "loupe.marks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Highlight the code being explained, and mark where it starts and every place it can be left."
+        },
+        "loupe.agentIn": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "claude",
+            "chat"
+          ],
+          "enumDescriptions": [
+            "Claude Code if it is installed, otherwise the chat of this editor",
+            "Claude Code",
+            "The chat of this editor (Copilot)"
+          ],
+          "default": "auto",
+          "description": "Where the Loupe agent opens."
         }
       }
     },
@@ -186,6 +273,63 @@
       {
         "id": "loupe",
         "label": "Loupe"
+      }
+    ],
+    "colors": [
+      {
+        "id": "loupe.area",
+        "description": "Background of the code Loupe is explaining",
+        "defaults": {
+          "dark": "#E0A84A1F",
+          "light": "#B8892A1A",
+          "highContrast": "#E0A84A1F",
+          "highContrastLight": "#B8892A1A"
+        }
+      },
+      {
+        "id": "loupe.entry",
+        "description": "Loupe: where the code starts",
+        "defaults": {
+          "dark": "#E0A84A",
+          "light": "#8A5F00",
+          "highContrast": "#E0A84A",
+          "highContrastLight": "#8A5F00"
+        }
+      },
+      {
+        "id": "loupe.exit",
+        "description": "Loupe: where the code can be left",
+        "defaults": {
+          "dark": "#6CC08B",
+          "light": "#1F6B3A",
+          "highContrast": "#6CC08B",
+          "highContrastLight": "#1F6B3A"
+        }
+      },
+      {
+        "id": "loupe.error",
+        "description": "Loupe: where the code stops with an error",
+        "defaults": {
+          "dark": "#F2837B",
+          "light": "#B3261E",
+          "highContrast": "#F2837B",
+          "highContrastLight": "#B3261E"
+        }
+      },
+      {
+        "id": "loupe.walk",
+        "description": "Loupe: the line the walk is on",
+        "defaults": {
+          "dark": "#E0A84A55",
+          "light": "#D9A44166",
+          "highContrast": "#E0A84A55",
+          "highContrastLight": "#D9A44166"
+        }
+      }
+    ],
+    "chatAgents": [
+      {
+        "path": "./agents/loupe.agent.md"
       }
     ]
   },

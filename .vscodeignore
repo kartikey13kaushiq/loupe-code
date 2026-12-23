@@ -1,6 +1,7 @@
 **
 !dist/**
 !media/**
+!agents/**
 !package.json
 !README.md
 !LICENSE

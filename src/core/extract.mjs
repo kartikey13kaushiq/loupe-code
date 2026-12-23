@@ -75,7 +75,12 @@ function docOf(node, langId) {
   const parts = [];
   let steps = 0;
   for (let p = n.previousNamedSibling, below = n; p && steps++ < 40 && /comment/.test(p.type) && line(below) - endLine(p) <= 1; below = p, p = p.previousNamedSibling) parts.unshift(p.text);
-  return clean(parts.join('\n'));
+  const text = parts.join('\n');
+  if (/<summary>/.test(text)) { // C#: the words in <summary>, without the marks
+    const own = /<summary>([^]*?)<\/summary>/.exec(text.replace(/^\s*\/\/\/ ?/gm, ''))?.[1];
+    if (own?.trim()) return clean(own.replace(/<(?:see|seealso|paramref|typeparamref)\b[^>]*?(?:cref|name|langword|href)="(?:[A-Z]:)?([^"]*)"\s*\/>/g, (_, n) => n.replace(/\{/g, '<').replace(/\}/g, '>')).replace(/<\/?[a-z]+\s*\/?>/g, ' ').replace(/[ \t]{2,}/g, ' '));
+  }
+  return clean(text);
 }
 const clean = (s) => s.replace(/^\s*(\/\*\*?|\*\/|\*|\/\/+|#+|"""|''')/gm, '').replace(/("""|'''|\*\/)\s*$/g, '').replace(/^r?["']+|["']+$/g, '').trim().slice(0, 600) || null;
 
@@ -109,7 +114,7 @@ export function extract(root, file, langId, loose) {
     };
     if (langId === 'rust') for (let p = wrap.previousNamedSibling, k = 0; p?.type === 'attribute_item' && k < 8; p = p.previousNamedSibling, k++) s.tags.push(oneLine(p.text, 80));
     if (node.receiver && !s.container) { s.container = node.receiver; s.kind = 'method'; }
-    if (/(^|\s)(private|fileprivate)\s/.test(` ${wrap.text.slice(0, 400).split('(')[0]}`)) s.hidden = true;
+    if (/(^|\s)(private|fileprivate)\s/.test(` ${wrap.text.slice(0, 600).replace(/@\w+(\([^()]*\))?|\/\/.*|\/\*[^]*?\*\//g, ' ').split(new RegExp(`\\b${s.name.replace(/[^\w]/g, '\\$&')}\\b`))[0].split(/[({=;]/)[0]} `)) s.hidden = true;
     if (inTestMod || s.tags.some((x) => /cfg\(test\)/.test(x))) s.inTest = true;
     s.isAsync = /^\s*(export\s+)?(default\s+)?(public|private|protected|static|\s)*async\b/.test(s.signature) || /=\s*async\b/.test(s.signature);
     if (/^Promise</.test(s.returns ?? '')) s.isAsync = true;
@@ -125,7 +130,7 @@ export function extract(root, file, langId, loose) {
     if (/^(bash|any:(sh|zsh|ksh|bash))$/.test(langId)) return; // a bare word is text there
     if (!p || name.length < 2 || !/^[$@A-Za-z_\u00C0-\uFFFF]/.test(name)) return;
     const own = owner()?.id ?? '';
-    if (/definition|declaration|_item$|^method$|class|specifier|_signature$|type_spec/.test(p.type) && field(p, 'name')?.id === node.id && !/variable|parameter/.test(p.type)) return; // its own name
+    if (/definition|declaration|function_expression|generator_function|_item$|^method$|class|specifier|_signature$|type_spec/.test(p.type) && field(p, 'name')?.id === node.id && !/variable|parameter/.test(p.type)) return; // its own name
     if (declares(node, p)) { let set = locals.get(own); if (!set) locals.set(own, set = new Set()); set.add(name); localLines.add(`${name}@${line(node)}`); return; }
     for (let a = p, k = 0; a && k < 4; a = a.parent, k++) if (/^(import|export_clause|export_specifier|use_declaration|use_list|using_directive|package|namespace_use)/.test(a.type)) return;
     if (/import|package|label|namespace_declaration|use_declaration|using_directive|scoped_use|hash_key_symbol/.test(p.type)) return;
@@ -133,6 +138,7 @@ export function extract(root, file, langId, loose) {
       const args = node.nextSibling.text, before = /([\w.]+)(\.|::)$/.exec(p.text.slice(0, node.startIndex - p.startIndex).replace(/\s/g, ''));
       calls.push({ name, recv: before?.[1] ?? null, line: line(node), endLine: endLine(node), from: owner()?.id ?? null, args: oneLine(args, 120), argc: null, isNew: false }); return;
     }
+    if (langId === 'java' && /^[a-z]/.test(name) && p.type !== 'method_reference') return; // a bare name is a field or a variable, never a method
     let recv = null;
     for (const [o, m] of [['object', 'property'], ['object', 'attribute'], ['operand', 'field'], ['expression', 'name'], ['value', 'field'], ['path', 'name'], ['scope', 'name'], ['object', 'field'], ['object', 'name'], ['package', 'name']]) if (field(p, m)?.id === node.id && field(p, o)) { recv = oneLine(field(p, o).text, 60); break; }
     if (p.type === 'method_reference' && p.namedChildren[0]?.id !== node.id) recv = p.namedChildren[0].text;
@@ -145,7 +151,7 @@ export function extract(root, file, langId, loose) {
     if (holder && (/call|invocation|new_expression|object_creation/.test(holder.type)) && ['function', 'constructor', 'name', 'type', 'method'].some((f) => field(holder, f)?.id === up.id)) return; // already counted as a call
     if (/call|invocation/.test(p.type) && ['function', 'name', 'method'].some((f) => field(p, f)?.id === node.id)) return;
     const k = `${own} ${recv ?? ''} ${name}`;
-    if (!refs.has(k)) refs.set(k, { name, recv, line: line(node), endLine: line(node), from: own || null, args: '', ref: true });
+    if (!refs.has(k)) refs.set(k, { name, recv, line: line(node), endLine: line(node), from: own || null, args: '', ref: true, pos: [node.startPosition.row, node.startPosition.column] });
   };
 
   const visit = (node) => {
@@ -188,14 +194,20 @@ export function extract(root, file, langId, loose) {
 
     if (t === 'test_block') { const n = field(node, 'name'); pushed = add(node, (n?.text ?? 'test').replace(/^['"`]+|['"`]+$/g, ''), 'test', { signature: oneLine(n?.text ?? 'test', 160) }); }
     // <SaveButton /> runs the SaveButton component.
-    if (/^jsx_(opening|self_closing)_element$/.test(t)) { const n = field(node, 'name'); if (n && /^[A-Z]/.test(n.text)) { const i = n.text.lastIndexOf('.'); calls.push({ name: n.text.slice(i + 1), recv: i > 0 ? n.text.slice(0, i) : null, line: line(node), endLine: endLine(node), from: owner()?.id ?? null, args: '', jsx: true }); } }
+    if (/^jsx_(opening|self_closing)_element$/.test(t)) { const n = field(node, 'name'); if (n && /^[A-Z]/.test(n.text)) { const i = n.text.lastIndexOf('.'); calls.push({ name: n.text.slice(i + 1), recv: i > 0 ? n.text.slice(0, i) : null, line: line(node), endLine: endLine(node), from: owner()?.id ?? null, args: '', jsx: true, pos: [n.startPosition.row, n.startPosition.column + (i > 0 ? i + 1 : 0)] }); } }
     if (/^(identifier|type_identifier|constant|property_identifier|field_identifier|name|variable_name|simple_identifier)$/.test(t)) mention(node);
     if (t in cfg.calls) {
       const c = callee(node, cfg);
       if (c?.name) {
-        const args = field(node, 'arguments');
+        const args = field(node, 'arguments') ?? (langId === 'php' ? node.namedChildren.find((k) => k.type === 'arguments') : null);
+        if (langId === 'php' && isNew(t) && /^(self|static)$/.test(c.name)) c.name = [...stack].reverse().find((s) => s.kind === 'class')?.name ?? c.name; // new self()
         const call = { name: c.name, recv: c.recv && oneLine(c.recv, 60), line: line(node), endLine: endLine(node), from: owner()?.id ?? null, args: args ? oneLine(args.text, 120) : '()', labels: args ? args.namedChildren.filter((a) => !/comment/.test(a.type)).map((a) => /^(keyword_argument|named_argument|labeled_argument)$/.test(a.type) ? (field(a, 'name') ?? field(a, 'label'))?.text ?? '_' : '_') : null, argc: args && args.count !== undefined ? args.count : args ? args.namedChildren.filter((a) => !/comment/.test(a.type)).length + (node.piped ? 1 : 0) : null, isNew: isNew(t), awaited: /await/.test(node.parent?.type ?? '') };
+        if (args) call.argNames = args.namedChildren.filter((a) => !/comment/.test(a.type)).map((a) => { while (/^(argument|value_argument|parenthesized_expression)$/.test(a.type) && a.namedChildren.length === 1) a = a.namedChildren[0]; return /identifier$|variable_name/.test(a.type) ? a.text : isNew(a.type) ? `new ${callee(a, cfg)?.name ?? ''}` : null; });
+        if (langId === 'csharp') call.generic = />$/.test((field(node, 'function') ?? node).text.trim());
+        call.pos = spot(node, args, c.name);
         calls.push(call);
+        if (/^(call|apply)$/.test(c.name) && /^[\w$.]+$/.test(c.recv ?? '') && /javascript|typescript|tsx/.test(langId)) { const i = c.recv.lastIndexOf('.'), name = c.recv.slice(i + 1), pos = spot(node, null, name); calls.push({ ...call, name, recv: i > 0 ? c.recv.slice(0, i) : null, argc: null, argNames: null, pos: pos && [node.startPosition.row, node.startPosition.column + node.text.search(new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$&')}\\s*\\??\\.(call|apply)\\b`))] }); } // check.call(this, x) runs check
+        if (langId === 'ruby' && /^(send|public_send|__send__)$/.test(c.name)) { const m = /^\(?\s*:(\w+[?!]?)/.exec(args?.text ?? ''); if (m) calls.push({ ...call, name: m[1], argc: Math.max(0, (call.argc ?? 1) - 1), argNames: null }); }
         if (c.name === 'require' && !c.recv && args) {
           // const send = require('send')  and  const { join } = require('path')
           let d = node.parent; const member = d?.type === 'member_expression' ? field(d, 'property')?.text : null; while (d && /member_expression|call_expression|await/.test(d.type)) d = d.parent;
@@ -212,6 +224,15 @@ export function extract(root, file, langId, loose) {
       }
     }
 
+    if (t === 'preproc_function_def') { // #define TWICE(x) go(x, 2)
+      const n = field(node, 'name')?.text, v = field(node, 'value')?.text ?? '';
+      if (n) { pushed = add(node, n, 'function', { signature: oneLine(node.text.split('\n')[0].replace(/^\s*#\s*define\s+/, '').slice(0, n.length + 1 + (/\(([^)]*)\)/.exec(node.text)?.[1].length ?? 0) + 1), 200), macro: true });
+        for (const m of v.matchAll(/(?<![\w.>])([A-Za-z_]\w*)\s*\(/g)) if (m[1] !== n && !/^(if|while|for|switch|sizeof|return|defined|do)$/.test(m[1])) calls.push({ name: m[1], recv: null, line: line(node) + v.slice(0, m.index).split('\n').length - 1, endLine: line(node), from: pushed.id, args: '', argc: null, isNew: false }); }
+    }
+    if (langId === 'ruby' && t === 'call' && /^(include|prepend|extend)$/.test(field(node, 'method')?.text ?? '') && !field(node, 'receiver')) { // methods of a module come along
+      const k = [...stack].reverse().find((x) => x.kind === 'class');
+      if (k) for (const a of field(node, 'arguments')?.namedChildren ?? []) if (/^[A-Z][\w:]*$/.test(a.text)) (k.supers ??= []).push(a.text.split('::').pop());
+    }
     if (cfg.imports.has(t)) imports.push(...readImport(node, langId));
     if (t === 'export_statement' && field(node, 'source')) imports.push(...readImport(node, langId).map((i) => ({ ...i, again: true })));
     collectType(node, langId, types, owner());
@@ -228,12 +249,27 @@ export function extract(root, file, langId, loose) {
   const byId = new Map(symbols.map((s) => [s.id, s]));
   const hidden = (id, name, at) => { if (at !== undefined && (langId === 'java' || localLines.has(`${name}@${at}`))) return false; for (const [o, set] of locals) { if (!o || !set.has(name) || !(o === id || encloses(symbols, o, id))) continue; const h = byId.get(o); if (!symbols.some((s) => s.name === name && s.kind !== 'method' && s !== h && s.start >= h.start && s.end <= h.end)) return true; } return false; };
   for (const c of calls) if (!c.recv && c.from && hidden(c.from, c.name, c.line)) c.local = true;
+  if (langId === 'cpp') for (let i = calls.length - 1; i >= 0; i--) if (symbols.some((s) => s.kind === 'function' && !s.macro && s.start === calls[i].line && s.name !== calls[i].name && calls[i].from !== s.id && !encloses(symbols, s.id, calls[i].from))) calls.splice(i, 1); // PUB(int) go(int a) { : the mark in front of a function
+  if (langId === 'cpp') { // int go(int a);  announces a function, it does not call one
+    const L = root.text.split('\n'), announces = (c) => { if (c.from) return false; const at = L.slice(c.line - 1, c.line + 12).join('\n'), i = at.search(new RegExp(`\\b${c.name}\\s*\\(`)); if (i < 0) return false; return !/[={#]/.test(at.slice(0, i)) && /^\w+\s*\([^={]*?\)[^={;(]*;/.test(at.slice(i)); };
+    calls.splice(0, calls.length, ...calls.filter((c) => !announces(c)));
+    for (const [k, r] of refs) if (announces({ ...r, from: r.from })) refs.delete(k);
+  }
   const kept = [...refs.values()].filter((r) => r.recv || !(r.from && hidden(r.from, r.name)));
   if (langId === 'perl') { // my ($self, $x) = @_;   my $self = shift;
     const lines = root.text.split('\n');
     for (const f of symbols) if (f.kind !== 'class' && !f.params.length) { const head = lines.slice(f.start - 1, Math.min(f.end, f.start + 8)).join('\n'), names = []; for (const m of head.matchAll(/\bmy\s*(?:\(([^)]*)\)|([$@%]\w+))\s*=\s*(@_|shift\b(?!\s*->)|\$_\[)/g)) names.push(...(m[1] ?? m[2]).split(',').map((x) => x.trim()).filter(Boolean)); f.params = names.filter((n) => !/^\$(self|class)$/.test(n)).map((name) => ({ name, type: null, optional: true })); }
   }
   return { symbols, calls: calls.concat(kept), imports, types, broken: root.hasError };
+}
+
+/** Where the name of the called function stands: [row, column], from 0. An editor needs the exact place. */
+function spot(node, args, name) {
+  const t = args && args.startIndex > node.startIndex ? node.text.slice(0, args.startIndex - node.startIndex) : node.text;
+  let i = -1; for (const m of t.matchAll(new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`, 'g'))) i = m.index;
+  if (i < 0) return null;
+  const before = t.slice(0, i).split('\n');
+  return [node.startPosition.row + before.length - 1, before.length > 1 ? before.at(-1).length : node.startPosition.column + i];
 }
 
 const encloses = (symbols, outer, inner) => { const a = symbols.find((s) => s.id === outer), b = symbols.find((s) => s.id === inner); return a && b && a.kind !== 'class' && a.start <= b.start && a.end >= b.end; };

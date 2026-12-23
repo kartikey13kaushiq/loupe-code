@@ -52,7 +52,7 @@ export const LANGS = {
     calls: { call_expression: 'function' }, imports: set('use_declaration'),
   },
   ruby: {
-    label: 'Ruby', ext: ['rb'], grammar: 'ruby', hljs: 'ruby',
+    label: 'Ruby', ext: ['rb', 'erb', 'rake', 'gemspec'], grammar: 'ruby', hljs: 'ruby',
     functions: set('method singleton_method'), lambdas: set('lambda'), classes: set('class module'),
     calls: { call: 'method' }, imports: set(''),
   },

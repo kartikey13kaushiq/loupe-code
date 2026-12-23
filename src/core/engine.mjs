@@ -1,4 +1,7 @@
 // One entry point for every surface (app, VS Code, MCP): facts first, AI words second.
+import { confirm } from './confirm.mjs';
+import { explore } from './explore.mjs';
+import { ways } from './ways.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Workspace } from './workspace.mjs';
@@ -9,7 +12,7 @@ import { describe, describeRange, statementAt } from './plain.mjs';
 import { buildFlow, buildFlowFromStatements, flowToMermaid, fitToMermaid } from './flow.mjs';
 import { findPitfalls, edgeCases } from './rules.mjs';
 import { review } from './review.mjs';
-import { buildPrompt, buildOverviewPrompt, MODES } from './prompt.mjs';
+import { buildPrompt, buildExplorePrompt, buildOverviewPrompt, MODES } from './prompt.mjs';
 import { cacheKey, readCache, writeCache } from './cache.mjs';
 
 export { MODES };
@@ -38,7 +41,14 @@ export class Engine {
   }
 
   /** Everything we can say about some lines without AI. Always available, always the same answer. */
-  async facts(p, start = 1, end = start) {
+  async facts(p, start = 1, end = start, { quick = false, wait = 2500 } = {}) {
+    const f = await this.#look(p, start, end);
+    if (quick || !this.editor || !f.parsed) return f;
+    const n = await confirm(this, f, wait);
+    return n ? { ...await this.#look(p, start, end), editor: this.editor.name } : f;
+  }
+
+  async #look(p, start = 1, end = start) {
     const file = await this.#fresh(p);
     const { ws } = this;
     if (langOf(file)) await ws.include(file);
@@ -54,15 +64,15 @@ export class Engine {
     const lang = langOf(file);
     const base = { file, lang, language: labelOf(file), start, end, total: lines.length, code: lines.slice(start - 1, end).join('\n'), isTestFile: isTestFile(file) };
     const scope = start === end ? 'line' : 'block';
-    const empty = { ...base, scope, symbol: null, plain: null, calledBy: [], calls: [], maybe: [], maybeTotal: 0, outside: [], needs: [], changes: [], tests: [], pitfalls: [], edgeCases: [], diagrams: {}, flow: null, parsed: false };
+    const empty = { ...base, scope, symbol: null, plain: null, calledBy: [], calls: [], maybe: [], maybeTotal: 0, unclear: [], selfCall: null, outside: [], needs: [], changes: [], tests: [], pitfalls: [], edgeCases: [], diagrams: {}, flow: null, parsed: false };
     if (!lang || !ws.files.has(file) || ws.files.get(file).error) return { ...empty, plain: start === end ? plainText(lines[start - 1], extOf(file)) : null };
 
     const inside = ws.symbolAt(file, start, end);
     const picked = ws.symbolsIn(file).filter((s) => s.start >= start && s.end <= end && s.kind !== 'test');
     // The whole function (or its first line) selected means "explain this function".
-    const headOf = ws.symbolsIn(file).find((s) => start === end && s.end > s.start && s.kind !== 'test' && this.#headLine(s, lines) === start);
+    const headOf = ws.symbolsIn(file).find((s) => start === end && s.end > s.start && s.kind !== 'test' && this.headLine(s, lines) === start);
     // From `def` to the end (without its decorator), or every overload of one function, also means that function.
-    const nearly = start < end && ws.symbolsIn(file).filter((s) => s.kind !== 'test' && s.end <= end && s.end >= end - 1 && s.start < start && this.#headLine(s, lines) === start)[0];
+    const nearly = start < end && ws.symbolsIn(file).filter((s) => s.kind !== 'test' && s.end <= end && s.end >= end - 1 && s.start < start && this.headLine(s, lines) === start)[0];
     const same = picked.length > 1 && picked.every((s) => s.name === picked[0].name) ? picked.at(-1) : null;
     const symbol = headOf ?? (nearly || null) ?? same ?? (picked.length === 1 && picked[0].start <= start + 2 ? picked[0] : null) ?? inside ?? null;
     const isWhole = !!symbol && (symbol === headOf || symbol === nearly || symbol === same || (symbol.start >= start && symbol.end <= end));
@@ -95,8 +105,9 @@ export class Engine {
       if (plain && isWhole && symbol?.params.length && /that takes no inputs/.test(plain)) plain = plain.replace('takes no inputs', `takes ${symbol.params.slice(0, 6).map((p) => '`' + p.name.replace(/^[$@%]/, '') + '`').join(', ').replace(/, ([^,]*)$/, ' and $1')}`);
       let flow = fn && !root.jumps ? buildFlow(fn, lang) : null;
       if (!flow && !symbol && !root.jumps) { const st = topStatements(root, start, end); if (st.length) flow = buildFlowFromStatements(st, lang, 'start'); }
+      const full = flow?.truncated && fn ? buildFlow(fn, lang, 1500) : flow; // the drawing is kept short, the ways out are all listed
       const body = fn?.parent?.type === 'decorated_definition' ? fn.parent : fn;
-      return { plain, flow, ...dataFlow(body ?? root, start, end, isWhole) };
+      return { plain, flow, full, ...dataFlow(body ?? root, start, end, isWhole) };
     });
     if (isPage(file) && (!tree.plain || !symbol)) tree.plain = plainText(lines[start - 1], extOf(file)) ?? tree.plain;
 
@@ -104,16 +115,22 @@ export class Engine {
     const ref = (id) => { const s = ws.byId.get(id); return s && { id, name: s.container && s.container !== s.name ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start, signature: s.signature }; };
     const f = ws.files.get(file);
     const selCalls = f.calls.filter((c) => isWhole ? c.line >= symbol.start && c.line <= symbol.end : inSel(c.line));
-    const calls = new Map(), outside = new Set();
+    const calls = new Map(), outside = new Set(), unclear = new Map();
+    const notSure = (c, l) => { if (!unclear.has(c.name)) unclear.set(c.name, { name: c.name, at: c.line, total: l.length, could: l.slice(0, 4).map((s) => ({ name: s.container ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start })) }); };
     for (const c of selCalls) {
-      if (c.to) for (const id of c.to.slice(0, 1)) {
+      let may;
+      if (c.to?.length > 1 && !c.sure) notSure(c, c.to.map((id) => ws.byId.get(id))); // several of one name fit
+      else if (c.to) for (const id of c.to.slice(0, 1)) {
         if (c.how === 'type') continue;
         const target = ws.byId.get(id), abstract = target && ((target.start === target.end && !/=>|\{|=\s*\S/.test((ws.read(target.file).split('\n')[target.start - 1] ?? '').replace(/^[^(]*\((?:[^()]|\([^()]*\))*\)/, ''))) || ws.classes.get(target.container)?.some((k) => k.isInterface));
         const impl = abstract ? ws.implementationsOf(id).filter((s) => base.isTestFile || !isTestFile(s.file)) : [];
-        for (const t of impl.length ? impl.slice(0, 3).map((s) => s.id) : [id]) if (t !== symbol?.id && !calls.has(t)) calls.set(t, { ...ref(t), at: c.line, sure: c.sure, how: c.how ?? null });
-      } else outside.add(c.recv && /^[\w.]{1,30}$/.test(c.recv) ? `${c.recv}.${c.name}` : c.name);
+        for (const t of impl.length ? impl.slice(0, 8).map((s) => s.id) : [id]) if (t !== symbol?.id && !calls.has(t)) calls.set(t, { ...ref(t), at: c.line, sure: c.sure && impl.length < 2, how: c.how ?? null, checked: !!c.checked && c.sure && impl.length < 2 });
+        if (!abstract && !c.how && c.recv && !/^(this|self|super|super\(\)|base|cls|@?self)$/.test(c.recv)) { const over = ws.implementationsOf(id).filter((s) => base.isTestFile || !isTestFile(s.file)); if (over.length && over.length < 9 && !calls.get(id)?.over) { calls.get(id) && (calls.get(id).over = true); notSure(c, [target, ...over]); } }
+      } else if (c.local) continue;
+      else if ((may = ws.maybeTargets(c)).length) notSure(c, may);
+      else outside.add(c.recv && /^[\w.]{1,30}$/.test(c.recv) ? `${c.recv}.${c.name}` : c.name);
     }
-    const calledBy = symbol ? ws.callersOf(symbol.id).map((c) => { const from = c.from && ws.byId.get(c.from); return { name: from ? (from.container ? `${from.container}.${from.name}` : from.name) : 'top of the file', file: c.file, line: c.line, sure: c.sure, isTest: isTestFile(c.file) || !!from?.isTest || !!from?.inTest, via: c.via ?? null, how: c.how ?? null }; }) : [];
+    const calledBy = symbol ? ws.callersOf(symbol.id).map((c) => { const from = c.from && ws.byId.get(c.from); return { name: from ? (from.container ? `${from.container}.${from.name}` : from.name) : 'top of the file', file: c.file, line: c.line, sure: c.sure, isTest: isTestFile(c.file) || !!from?.isTest || !!from?.inTest, via: c.via ?? null, how: c.how ?? null, checked: !!c.checked && c.sure }; }) : [];
     const maybe = symbol && !base.isTestFile ? ws.maybeCallers(symbol.id).filter((c) => !isTestFile(c.file)).map((c) => ({ name: ws.byId.get(c.from)?.name ?? 'top of the file', file: c.file, line: c.line })) : [];
     const testsMaybe = symbol && !base.isTestFile ? ws.maybeCallers(symbol.id).filter((c) => isTestFile(c.file)).length : 0;
     const tests = symbol && !base.isTestFile ? ws.testsFor(symbol.id) : [];
@@ -130,10 +147,11 @@ export class Engine {
       symbol: symbol && { id: symbol.id, name: fitName, kind: symbol.kind, start: symbol.start, end: symbol.end, signature: symbol.signature, doc: symbol.doc, tags: symbol.tags, params: symbol.params, returns: symbol.returns, isTest: symbol.isTest },
       plain: tree.plain, needs: tree.needs, changes: tree.changes,
       calledBy: appCallers.slice(0, 25), calledByTotal: appCallers.length, testsMaybe, maybe: maybe.slice(0, 15), maybeTotal: maybe.length,
-      calls: callees.slice(0, 25), outside: [...outside].slice(0, 15),
+      calls: callees.slice(0, 25), outside: [...outside].slice(0, 15), unclear: [...unclear.values()].slice(0, 10), selfCall: symbol ? selCalls.find((c) => !c.ref && c.sure && c.to?.[0] === symbol.id)?.line ?? null : null,
       tests: tests.slice(0, 20), testsTotal: tests.length,
       pitfalls: pits, edgeCases: symbol && symbol.kind !== 'class' && !symbol.isTest && !base.isTestFile ? edgeCases(symbol, symCode) : [],
-      flow: tree.flow,
+      flow: tree.flow, shape: symbol?.kind === 'class' ? null : shapeOf(lines, range),
+      ways: symbol?.kind === 'class' ? null : ways(tree.full, { start: range[0], end: range[1], whole: isWhole, head: symbol ? this.headLine(symbol, lines) : start, last: symbol?.end ?? end }),
       diagrams: {
         flow: tree.flow && flowToMermaid(tree.flow, { sel: isWhole ? null : [start, end], risky }),
         fit: appCallers.length || callees.length || tests.length ? fitToMermaid(fitName, uniq(appCallers), callees, tests) : null,
@@ -142,7 +160,16 @@ export class Engine {
     };
   }
 
-  #headLine(s, lines) {
+  /** The whole function around a line, for moving from one to the next in the map. */
+  async look(p, at) {
+    const f = await this.facts(p, at, at, { quick: true });
+    return f.symbol && f.scope !== 'whole' ? this.facts(p, f.symbol.start, f.symbol.end) : f;
+  }
+
+  headLine(s, lines) {
+    // The line that has the name, past any labels above it: @Deprecated(...)
+    const named = new RegExp(`(^|[^\\w@"'.])${s.name.replace(/[^\w]/g, '\\$&')}\\s*(<[^>]*>)?\\s*[(=:{<]`);
+    if (/^\s*[@[]/.test(lines[s.start - 1])) for (let l = s.start; l <= Math.min(s.end, s.start + 20); l++) if (named.test(lines[l - 1]) && !/^\s*(@|\/\/|\*|\/\*|\[|"|')/.test(lines[l - 1])) return l;
     for (let l = s.start; l <= Math.min(s.end, s.start + 12); l++) { const t = lines[l - 1].trim(); if (t && !/^(@|\/\/|#(?!\w)|\*|\/\*|\[)/.test(t)) return l; }
     return s.start;
   }
@@ -205,7 +232,15 @@ export class Engine {
     const weight = new Map(ranked.map(({ s, n }) => [s.id, n]));
     const outline = [...ws.files].filter(([f, x]) => !isTestFile(f) && x.symbols.length).map(([f, x]) => ({ f, w: x.symbols.reduce((a, s) => a + 1 + (weight.get(s.id) ?? 0) * 3, 0), s: x.symbols.filter((s) => s.kind === 'class' || !s.container) }))
       .sort((a, b) => b.w - a.w).slice(0, 60).map(({ f, s }) => `${f}: ${s.slice(0, 8).map((y) => `${y.name} :${y.start}`).join(', ')}`).join('\n');
-    return { name: path.basename(ws.root), outline, files: ws.allFiles.length, parsed: ws.files.size, truncated: ws.truncated, lines, symbols, tests, langs, folders: top, core, entries, diagram: top.length > 1 ? m.join('\n') : null, readme };
+    const { children } = await explore(this, '');
+    return { name: path.basename(ws.root), children, outline, files: ws.allFiles.length, parsed: ws.files.size, truncated: ws.truncated, lines, symbols, tests, langs, folders: top, core, entries, diagram: top.length > 1 ? m.join('\n') : null, readme };
+  }
+
+  /** What a folder or a file is for. An empty path is the whole project. */
+  explore(p) { return explore(this, p); }
+  async explainExplore({ explore: p, provider, mode = 'simple', onText, signal, fresh = false }) {
+    const view = await this.explore(p), { system, user } = buildExplorePrompt(view, mode);
+    return { view, ...(await ask(provider, system, user, { onText, signal, fresh })) };
   }
 
   async explainOverview({ provider, mode = 'simple', onText, signal, fresh = false }) {
@@ -320,4 +355,12 @@ function dataFlow(scope, start, end, isWhole) {
     needs: [...used.keys()].filter((n) => defs.has(n) && !(set.has(n) && set.get(n) < used.get(n))).slice(0, 10).map((n) => ({ name: n, line: defs.get(n) })),
     changes: [...set.keys()].filter((n) => later.has(n)).slice(0, 10).map((n) => ({ name: n, line: later.get(n) })),
   };
+}
+
+/** Indent and length of every line, for the small picture of the code's shape. Long code is thinned out. */
+function shapeOf(lines, [a, b]) {
+  const step = Math.ceil((b - a + 1) / 240), out = [];
+  if (b - a < 3) return null;
+  for (let i = a; i <= b; i += step) { const l = lines.slice(i - 1, Math.min(b, i - 1 + step)).map((t) => t.replace(/\t/g, '  ')).sort((x, y) => y.trim().length - x.trim().length)[0] ?? ''; out.push([l.trim() ? l.search(/\S/) : 0, Math.min(110, l.trim().length)]); }
+  return { from: a, step, lines: out };
 }

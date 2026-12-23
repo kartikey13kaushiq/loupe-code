@@ -5,15 +5,20 @@ import { field, line, endLine, oneLine, bare } from './parser.mjs';
 import { funcName } from './extract.mjs';
 
 const MAX_NODES = 34;
-const BLOCK = /^(block|statement_block|compound_statement|body_statement|switch_block|then|do|do_block|statement_list|constructor_body)$/;
+const BLOCK = /^(block|statement_block|compound_statement|body_statement|switch_block|then|do|do_block|statement_list|constructor_body|block_body)$/;
 const cond = (n) => oneLine(bare(n?.text ?? ''), 60);
 
 // Where `break` inside a switch leaves the switch. Elsewhere (shell, Rust, Python, Kotlin, ...) it leaves the loop around it.
 const SWITCH_BREAKS = /^(javascript|typescript|tsx|java|c|cpp|csharp|php|go|swift|dart|objc|solidity|glsl|groovy|zig|awk|powershell)$|^any:(d|hx|as|ino|hlsl|metal|wgsl|cs|m|mm|pawn|sp|gd|vala|jsp|aspx)$/;
 
+// Calls that never come back.
+const STOPS = {
+  swift: /^(fatalError|preconditionFailure)\s*\(/, kotlin: /^(error|TODO|exitProcess)\s*\(/, rust: /^(?:\w+::)?(panic|bail|unreachable|unimplemented|todo)!|^(std::)?process::exit\s*\(/, go: /^(panic|os\.Exit|log\.(Fatal|Panic)\w*)\s*\(/,
+  cpp: /^(std::)?(exit|abort|_exit|terminate)\s*\(/, python: /^(sys\.exit|os\._exit)\s*\(/, php: /^(exit|die)\b/, javascript: /^process\.exit\s*\(/, typescript: /^process\.exit\s*\(/, java: /^System\.exit\s*\(/, csharp: /^Environment\.(Exit|FailFast)\s*\(/, dart: /^exit\s*\(/, scala: /^sys\.(exit|error)\b/,
+};
 const balanced = (t) => { let d = 0; for (const c of t) { if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; } return d === 0; };
 
-export function buildFlow(fnNode, langId) {
+export function buildFlow(fnNode, langId, most = MAX_NODES) {
   const cfg = cfgOf(langId);
   const nodes = [], edges = [];
   const gotos = new Map();
@@ -31,6 +36,7 @@ export function buildFlow(fnNode, langId) {
     if (!n) return [];
     if (n.type === 'else_clause' || n.type === 'finally_clause' || n.type === 'else' || n.type === 'ensure') { const b = field(n, 'body') ?? n.namedChildren.find((k) => BLOCK.test(k.type)); return b ? kids(b) : n.namedChildren.flatMap(kids); }
     if (!BLOCK.test(n.type)) return [n];
+    if (langId === 'ruby' && n.type === 'body_statement' && n.namedChildren.some((k) => /^(rescue|ensure)$/.test(k.type))) return [{ type: 'begin', id: `${n.id}b`, text: n.text, namedChildren: n.namedChildren, startPosition: n.startPosition, endPosition: n.endPosition, startIndex: n.startIndex, childForFieldName: () => null, childrenForFieldName: () => [] }]; // def ... rescue ... end
     return n.namedChildren.filter((k) => k && !/comment/.test(k.type)).flatMap((k) => k.type === 'statement_list' ? kids(k) : [k]);
   };
   const header = (n) => oneLine(n.text.split('\n')[0].replace(/[{:]\s*$/, ''), 70);
@@ -42,7 +48,7 @@ export function buildFlow(fnNode, langId) {
       if (mark && gotos.has(mark)) { open = [...open, ...gotos.get(mark)]; gotos.delete(mark); plain = null; }
       if (!open.length) { if (/^goto|label/.test(s.type) || gotos.size) continue; return open; } // nothing after a return is reachable
       if (s.type === 'goto_statement') { const to = (field(s, 'label') ?? s.namedChildren[0])?.text; gotos.set(to, [...(gotos.get(to) ?? []), ...open.map((o) => ({ ...o, label: o.label || `go to ${to}` }))]); open = []; continue; }
-      if (nodes.length >= MAX_NODES) { if (!truncated) { truncated = true; const m = add('step', '… more steps', s); link(open, m); open = out(m); } return open; }
+      if (nodes.length >= most) { truncated ||= add('step', '… more steps', s); if (open.some((o) => o.id !== truncated.id)) { link(open.filter((o) => o.id !== truncated.id), truncated); open = out(truncated); } return open; }
       if (s.type === 'expression_statement' && /^(if|match|for|while|loop|return|break|continue|when|switch|try|throw)_expression$|^(break|next|yield|switch_statement|if_statement|try_statement)$/.test(s.namedChildren[0]?.type ?? '')) s = s.namedChildren[0];
       const t = s.type;
       let label = null;
@@ -90,6 +96,7 @@ export function buildFlow(fnNode, langId) {
         const b = lam && (field(lam, 'body') ?? lam);
         if (b && /^(synchronized|run|let|also|apply|with|use|withLock|repeat|forEach)\b|\.(let|run|also|apply|use|withLock)\s*\{/.test(s.text)) { const n = add('step', oneLine(s.text.split('{')[0], 60), s); n.end = n.line; link(open, n); open = seq(kids(b), out(n)); plain = null; continue; }
       }
+      if (/^(kotlin|ruby)$/.test(langId)) { const r = runsBlock(s, open); if (r) { open = r; plain = null; continue; } }
       const special = step(s, s.type, open);
       if (special) { open = special; plain = null; continue; }
       if (cfg.functions.has(t) || cfg.classes.has(t)) continue;
@@ -100,6 +107,22 @@ export function buildFlow(fnNode, langId) {
     return open;
   };
 
+  /** buildString { ... }, items.each do |x| ... end: when the block holds choices or loops, draw them. */
+  const runsBlock = (s, open) => {
+    if (endLine(s) - line(s) < 2 || !/^(call|call_expression)$/.test(s.type) || !(/\b(if|while|for|when|unless|rescue|case|until|try|return|raise)\b/.test(s.text) || /^[^\n]*\.(each\w*|forEach\w*|times)\b[^\n]*(do\b|\{)/.test(s.text))) return null;
+    let lam = field(s, 'block');
+    if (!lam && langId === 'kotlin') lam = [...(field(s, 'arguments')?.namedChildren ?? [])].reverse().find((x) => x.type === 'lambda');
+    if (!lam) return null;
+    const b = field(lam, 'body') ?? lam.namedChildren.find((k) => BLOCK.test(k.type)) ?? lam, head = oneLine(s.text.slice(0, (lam.startIndex ?? 0) - (s.startIndex ?? 0)), 56) || oneLine(s.text.split('\n')[0], 56);
+    const each = /(^|\.|\s)(each\w*|map\w*|flat_map|times|upto|downto|step|select|reject|filter\w*|forEach\w*|repeat|loop|find_each|sumOf|any|all|none|associate\w*|collect)\s*(\(.*\))?\s*$/.test(head);
+    const q = add(each ? 'loop' : 'step', each ? head : `${head} runs this block`, s); q.end = q.line; link(open, q);
+    if (!each) return seq(kids(b), out(q));
+    const ctx = { q, breaks: [], isLoop: true }; loops.push(ctx);
+    for (const o of seq(kids(b), out(q, 'each time'))) edges.push({ from: o.id, to: q.id, label: o.label ?? '', back: true });
+    loops.pop();
+    return [...(/(^|\s)loop\s*$/.test(head) ? [] : out(q, 'done')), ...ctx.breaks];
+  };
+  const tries = [];
   let pending = null;
   const VALUE = /^(if_expression|match_expression|when_expression|switch_expression|try_expression|if_statement|switch_statement|try_statement|case|if|unless|begin)$/;
   /** A choice or a try used as a value: let x = match y { ... } */
@@ -167,8 +190,11 @@ export function buildFlow(fnNode, langId) {
       link(open, a);
       const fin0 = s.namedChildren.find((h) => /finally_clause|ensure/.test(h.type)), exits = [];
       if (fin0) guards.push(exits);
-      const body = seq(kids(field(s, 'body') ?? s.namedChildren.find((k) => BLOCK.test(k.type))), out(a));
-      const ends = [...body];
+      const other = s.namedChildren.find((h) => /^(else_clause|else)$/.test(h.type)); // runs only when nothing failed
+      const inside = langId === 'ruby' ? s.namedChildren.filter((h) => !/^(rescue|ensure|else|comment)$/.test(h.type)).flatMap(kids) : kids(field(s, 'body') ?? s.namedChildren.find((k) => BLOCK.test(k.type)));
+      tries.push(a);
+      const body = seq(inside, out(a));
+      const ends = other ? seq(kids(other), body) : [...body];
       let fin = null;
       for (const h of s.namedChildren) {
         if (/^(catch_clause|except_clause|rescue)$/.test(h.type)) {
@@ -179,6 +205,7 @@ export function buildFlow(fnNode, langId) {
         } else if (/finally_clause|ensure/.test(h.type)) fin = h;
       }
       if (fin0) guards.pop();
+      tries.pop();
       if (!fin) return ends;
       const f = add('step', 'finally (always runs)', fin);
       f.end = f.line;
@@ -211,7 +238,9 @@ export function buildFlow(fnNode, langId) {
       return [...ends, ...fall, ...ctx.breaks, ...(hasDefault ? [] : out(q, 'none of these'))];
     }
     if (/^(return_statement|return_expression|return)$/.test(t)) { const n = add('end', oneLine(s.text.replace(/;$/, ''), 70), s); link(open, n); return leave(n); }
-    if (t === 'call' && /^(ruby|elixir|julia|gdscript|r|any:cr|any:rb)$/.test(langId) && /^(raise|throw|error|stop|abort|exit|rethrow)\b/.test(s.text)) { const n = add('fail', oneLine(s.text, 70), s); link(open, n); return leave(n); }
+    if (STOPS[langId]?.test(s.text) && /^(call|call_expression|expression_statement|macro_invocation|exit_statement|identifier|x_\w+)$/.test(t) && balanced(s.text) && !/\n\s*\./.test(s.text)) { const n = add('fail', oneLine(s.text.replace(/;$/, ''), 70), s); link(open, n); return leave(n); }
+    if (langId === 'ruby' && t === 'retry' && tries.length) { for (const o of open) edges.push({ from: o.id, to: tries.at(-1).id, label: o.label || 'try again', back: true }); return []; }
+    if (/^(call|identifier)$/.test(t) && /^(ruby|elixir|julia|gdscript|r|any:cr|any:rb)$/.test(langId) && /^(raise|throw|error|stop|abort|exit|rethrow)\b/.test(s.text)) { const n = add('fail', oneLine(s.text, 70), s); link(open, n); return leave(n); }
     if (/^(throw_statement|raise_statement|throw_expression)$/.test(t)) { const n = add('fail', oneLine(s.text.replace(/;$/, ''), 70), s); link(open, n); return leave(n); }
     if (/^break(_statement|_expression)?$/.test(t) && loops.length) { (loopFor(s) ?? loops.findLast((l) => !l.through) ?? loops.at(-1)).breaks.push(...open); return []; }
     if (/^(continue_statement|continue_expression|continue|next)$/.test(t)) {
@@ -233,9 +262,10 @@ export function buildFlow(fnNode, langId) {
   start.end = start.line;
   const body = field(fnNode, 'body');
   if (!body) return null;
+  if (langId === 'kotlin' && /^call/.test(body.type)) { const r = runsBlock(body, out(start)); if (r) { if (r.length) link(r, add('end', 'finished', null)); return { nodes, edges, truncated: !!truncated }; } }
   const open = BLOCK.test(body.type) ? seq(kids(body), out(start)) : (link(out(start), add('end', oneLine(body.text, 70), body)), []);
   if (open.length && nodes.length > 1) link(open, add('end', 'finished', null));
-  return nodes.length > 1 ? { nodes, edges, truncated } : null;
+  return nodes.length > 1 ? { nodes, edges, truncated: !!truncated } : null;
 }
 
 /** Straight-line version for code with no function around it: selected lines, top-level scripts. */

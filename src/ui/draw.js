@@ -15,7 +15,7 @@ function hex(v, fallback) {
 }
 
 /** `slot` is a function because the page may be redrawn while the picture is being made. */
-export function drawInto(slot, code, title, onPick, fromAi) {
+export function drawInto(slot, code, title, walk) {
   return (chain = chain.then(async () => {
     const id = `loupe-pic-${++n}`;
     const font = getComputedStyle(document.body).fontFamily;
@@ -30,12 +30,12 @@ export function drawInto(slot, code, title, onPick, fromAi) {
       s.removeAttribute('height'); s.style.maxWidth = 'none';
       const w = s.viewBox.baseVal.width;
       s.style.width = `${Math.round(w)}px`;
-      if (onPick && !fromAi) for (const g of fig.querySelectorAll('g.node')) { const m = /(?:^|-)(N\d+)(?:-|$)/.exec(g.id); if (m) { g.style.cursor = 'pointer'; g.addEventListener('click', () => onPick(m[1])); } }
     } catch (e) {
       document.getElementById(`d${id}`)?.remove();
       console.warn('Loupe could not draw this picture', e);
       fig.innerHTML = '<p class="quiet">This picture could not be drawn.</p>';
     }
     slot()?.replaceChildren(fig);
+    if (walk && fig.querySelector('g.node')) walk.attach(fig);
   }));
 }

@@ -47,7 +47,7 @@ export async function withTree(langId, text, use, file = '') {
   if (!cfg.grammar) return use(kept('any', file, text, () => readAny(text, extOf(file) || langId.slice(4))));
   if (cfg.neutral && recent.get(`${langId}\n${file}`)?.text === text) return use(recent.get(`${langId}\n${file}`).root);
   const parser = await load(cfgOf(langId).grammar);
-  let tree = parser.parse(isPage(file) ? onlyScripts(text) : text);
+  let tree = parser.parse(isPage(file) ? onlyScripts(text) : /\.erb$/.test(file ?? '') ? onlyTags(text) : /\.cs$/.test(file ?? '') && /\n#if/.test(text) ? text.replace(/(\b(?:class|struct|interface)\s+\w+[^{};#]*\n)([ \t]*#if[^\n]*)(\n[^{}#;]*\n)([ \t]*#endif[^\n]*)(?=\s*\{)/g, (_, a, b, c, d) => a + b.replace(/[^\r]/g, ' ') + c + d.replace(/[^\r]/g, ' ')) : text);
   // #ifdef A ... { #else ... { #endif : both halves open a block that is closed once. Read only the first half.
   if (tree.rootNode.hasError && /^(c|cpp|objc|csharp)$/.test(langId) && /^\s*#\s*(else|elif)\b/m.test(text)) {
     const again = parser.parse(firstHalves(text));
@@ -81,6 +81,8 @@ function firstHalves(text) {
 export const readLoose = (text, file) => kept('loose', file, text, () => readAny(isPage(file) ? onlyScripts(text) : text, extOf(file)));
 
 /** Blank everything outside <script> (and Astro's --- block), so line numbers stay the same. */
+/** <p><%= name %></p>: keep the code between the marks, in place. */
+const onlyTags = (text) => { let out = '', at = 0; for (const m of text.matchAll(/<%(?!%)([-=#]?)([^]*?)-?%>/g)) { out += text.slice(at, m.index).replace(/[^\n]/g, ' ') + (m[1] === '#' ? m[0].replace(/[^\n]/g, ' ') : ' '.repeat(2 + m[1].length) + m[2] + m[0].slice(2 + m[1].length + m[2].length).replace('%>', ' ;').replace('-', ' ')); at = m.index + m[0].length; } return out + text.slice(at).replace(/[^\n]/g, ' '); };
 function onlyScripts(text) {
   const out = []; let at = 0;
   const blank = (s) => s.replace(/[^\n]/g, ' ');

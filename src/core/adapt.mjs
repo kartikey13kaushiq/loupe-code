@@ -4,7 +4,7 @@ import { VNode, Source, calleeNode, mergeClauses } from './neutral.mjs';
 // What each grammar calls the main ideas. Anything not listed is recognised by the general patterns below.
 const ROLES = {
   kotlin: { function_declaration: 'function', secondary_constructor: 'function', anonymous_function: 'lambda', lambda_literal: 'lambda', class_declaration: 'class', object_declaration: 'class', companion_object: 'x', call_expression: 'call', jump_expression: 'jump', if_expression: 'if', when_expression: 'switch', when_entry: 'case', try_expression: 'try', catch_block: 'catch', finally_block: 'finally', property_declaration: 'assign', assignment: 'assign', import_header: 'import', control_structure_body: 'block', statements: 'block', function_body: 'block', class_body: 'block' },
-  swift: { function_declaration: 'function', init_declaration: 'function', protocol_function_declaration: 'function', class_declaration: 'class', protocol_declaration: 'class', lambda_literal: 'lambda', call_expression: 'call', control_transfer_statement: 'jump', guard_statement: 'guard', switch_entry: 'case', do_statement: 'try', catch_block: 'catch', property_declaration: 'assign', statements: 'block', function_body: 'block', class_body: 'block', repeat_while_statement: 'until' },
+  swift: { function_declaration: 'function', init_declaration: 'function', protocol_function_declaration: 'function', class_declaration: 'class', protocol_declaration: 'class', lambda_literal: 'lambda', call_expression: 'call', control_transfer_statement: 'jump', try_expression: 'x', await_expression: 'x', guard_statement: 'guard', switch_entry: 'case', do_statement: 'try', catch_block: 'catch', property_declaration: 'assign', statements: 'block', function_body: 'block', class_body: 'block', repeat_while_statement: 'until' },
   scala: { function_definition: 'function', function_declaration: 'function', class_definition: 'class', object_definition: 'class', trait_definition: 'class', enum_definition: 'class', call_expression: 'call', instance_expression: 'new', lambda_expression: 'lambda', if_expression: 'if', for_expression: 'foreach', while_expression: 'while', match_expression: 'switch', case_block: 'x', case_clause: 'case', try_expression: 'try', catch_clause: 'x', return_expression: 'return', throw_expression: 'throw', val_definition: 'assign', var_definition: 'assign', assignment_expression: 'assign', import_declaration: 'import', template_body: 'block' },
   dart: { class_definition: 'class', mixin_declaration: 'class', extension_declaration: 'class', enum_declaration: 'class', function_expression: 'lambda', library_import: 'import', initialized_variable_definition: 'assign', initialized_identifier: 'assign', static_final_declaration: 'assign', assignment_expression: 'assign', switch_statement_case: 'case', rethrow_expression: 'throw', throw_expression: 'throw' },
   lua: { function_declaration: 'function', function_definition: 'lambda', function_call: 'call', elseif_statement: 'elif', else_statement: 'else', repeat_statement: 'until', assignment_statement: 'assign' },
@@ -107,6 +107,7 @@ export function adapt(raw, text, lang) {
   };
 
   const params = (o) => {
+    if (lang === 'kotlin') for (const l of o.kids.filter((k) => k.type === 'function_value_parameters')) for (let i = 1; i < l.kids.length; i++) if (l.kids[i].type !== 'parameter' && l.kids[i - 1].type === 'parameter' && !/modifiers/.test(l.kids[i].type)) { const d = l.kids[i], p = l.kids[i - 1]; p.f = { ...p.f, default_value: [d] }; p.kids = [...p.kids, d]; p.e = d.e; l.kids.splice(i, 1); i--; } // (a: Int = 1)
     let p = get(o, 'parameters', 'patterns', 'args', 'lambda_list');
     if (!p || p.type === 'parameter' || /type_param/.test(p.type)) p = o.kids.find((k) => !/type_param/.test(k.type) && /param\w*(s|_list|_part)$|^formal_part$|^function_arguments$|^parameter_list$|^formal_parameter_list$/.test(k.type));
     let list = p ? (lang === 'scala' ? o.kids.filter((k) => /^(class_)?parameters$/.test(k.type)).flatMap((k) => k.kids) : p.kids) : o.kids.filter((k) => /^(\w*_)?parameter$/.test(k.type));
@@ -121,6 +122,7 @@ export function adapt(raw, text, lang) {
       const q = mk('parameter', k);
       q.add(leaf(nm.kids.length ? deepId(nm) ?? nm : nm), 'name');
       if (typeNode && typeNode !== nm) q.add(mk('x_type', typeNode), 'type');
+      if (get(k, 'default_value', 'default')) q.add(conv(get(k, 'default_value', 'default')) ?? mk('string', get(k, 'default_value', 'default')), 'value');
       v.add(q);
     }
     return v;
@@ -149,6 +151,7 @@ export function adapt(raw, text, lang) {
   };
 
   const nameOfFunction = (o) => {
+    if (o.type === 'init_declaration') { const i = text.indexOf('init', o.s); return { type: 'simple_identifier', s: i, e: i + 4, kids: [], f: {}, parent: o }; }
     if (lang === 'fortran') return deepId(o.kids.find((k) => /_statement$/.test(k.type)));
     if (lang === 'ada') return deepId(o.kids.find((k) => /_specification$/.test(k.type)) ?? o);
     if (lang === 'julia') { const sig = o.kids.find((k) => k.type === 'signature'); const c = sig && findFirst(sig, 'call_expression'); return c ? headId(c.kids[0]) : deepId(sig ?? o); }

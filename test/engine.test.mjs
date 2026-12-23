@@ -221,3 +221,52 @@ test('answers are kept, and asked for again only when wanted', async () => {
   await e.explain({ ...a, fresh: true }); assert.equal(n, 2);
   await assert.rejects(e.explain({ ...a, mode: 'nope' }), /Unknown mode/);
 });
+test('the language tools of an editor confirm, correct and add links', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-ed-')), put = (n, t) => fs.writeFileSync(path.join(dir, n), t);
+  put('a.py', 'class Dog:\n    def speak(self):\n        return 1\n\nclass Cat:\n    def speak(self):\n        return 2\n');
+  put('b.py', 'def go(pet):\n    return pet.speak()\n\ndef run(f):\n    return f(1)\n\ndef odd(x):\n    return getattr(x, "speak")()\n');
+  const e = await new Engine(dir).open(), at = (f, row, col) => ({ path: path.join(dir, f), row, col });
+  const before = await e.facts('a.py', 2, 3);
+  assert.equal(before.calledBy.length, 0); assert.equal(before.maybeTotal, 1); assert.equal(before.editor, undefined);
+  e.editor = { name: 'test', definitions: async (f, row, col) => f === 'b.py' && row === 1 && col === 15 ? [at('a.py', 5, 8)] : [], references: async () => [] };
+  const cat = await e.facts('a.py', 6, 7), dog = await e.facts('a.py', 2, 3);
+  assert.deepEqual(cat.calledBy.map((c) => [c.name, c.line, c.sure, c.checked]), [['go', 2, true, true]]); assert.equal(cat.editor, 'test');
+  assert.equal(dog.calledBy.length + dog.maybeTotal, 0);
+  assert.equal((await e.facts('b.py', 1, 2)).calls[0].name, 'Cat.speak'); assert.equal((await e.facts('b.py', 1, 2)).unclear.length, 0);
+  // An editor that knows nothing, fails or is slow changes nothing.
+  for (const editor of [{ definitions: async () => [], references: async () => [] }, { definitions: async () => { throw new Error('x'); }, references: async () => null }, { definitions: () => new Promise(() => {}), references: () => new Promise(() => {}) }]) {
+    const w = await new Engine(dir).open(); w.editor = { name: 'x', ...editor };
+    const f = await w.facts('a.py', 2, 3, { wait: 200 }); assert.equal(f.maybeTotal, 1); assert.equal(f.editor, undefined);
+  }
+});
+test('the way in and every way out, for a function and for a piece of it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-way-'));
+  fs.writeFileSync(path.join(dir, 'a.js'), 'function pay(n) {\n  if (n < 0) {\n    throw new Error("no");\n  }\n  if (!n) return 0;\n  const x = n * 2;\n  log(x);\n}\n');
+  const e = await new Engine(dir).open(), f = (await e.facts('a.js', 1, 8)).ways;
+  assert.equal(f.entry.line, 1); assert.deepEqual(f.exits.map((x) => [x.line, x.kind, x.when]), [[3, 'error', 'when n < 0'], [5, 'return', 'when !n'], [8, 'end', null]]);
+  const p = (await e.facts('a.js', 2, 5)).ways;
+  assert.equal(p.entry.line, 2); assert.deepEqual(p.exits.map((x) => [x.line, x.kind, x.to ?? null]), [[3, 'error', null], [5, 'return', null], [5, 'on', 6]]);
+});
+test('Python: an override with other inputs, @overload lines. JavaScript: f.call(this)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-ovr-')), put = (n, t) => fs.writeFileSync(path.join(dir, n), t);
+  put('a.py', 'from typing import overload\nclass Field:\n    def load(self, v):\n        return self._load(v)\n    def _load(self, v):\n        return v\nclass Num(Field):\n    def _load(self, v, extra=None, more=1):\n        return int(v)\n@overload\ndef go(x: int) -> int: ...\n@overload\ndef go(x: str) -> str: ...\ndef go(x):\n    return x\ndef use():\n    return go(1)\n');
+  put('b.js', 'function check(a) {\n  return a;\n}\nfunction run() {\n  return check.call(this, 1);\n}\n');
+  const e = await new Engine(dir).open();
+  assert.deepEqual((await e.facts('a.py', 8, 9)).calledBy.map((c) => c.line), [4]); assert.deepEqual((await e.facts('a.py', 11, 11)).calledBy.map((c) => c.name), ['use']);
+  const c = (await e.facts('b.js', 1, 3)).calledBy; assert.ok(c.some((x) => x.name === 'run' && !x.how));
+});
+test('exploring a folder and a file: what is inside, who uses it, what it needs', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-exp-')), put = (n, t) => { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), t); };
+  put('src/db/save.js', '// Copyright 2026 Someone\n\n// Keeps orders on disk. Nothing else writes files.\n\nexport function save(x) {\n  return x;\n}\n');
+  put('src/db/README.md', '# db\n\n[![b](x)](y)\n\nEverything that touches the **disk** lives here. More words.\n');
+  put('src/web/shop.js', 'import { save } from "../db/save.js";\nimport { price } from "../math.js";\nexport function buy(x) {\n  return save(price(x));\n}\nexport function again(x) {\n  return save(x);\n}\n');
+  put('src/math.js', '/** Adds the tax. */\nexport function price(x) {\n  return x * 2;\n}\n'); put('test/shop.test.js', 'import { save } from "../src/db/save.js";\nit("saves", () => { save(1); });\n'); put('conf/a.json', '{"a": 1}\n');
+  const e = await new Engine(dir).open(), db = await e.explore('src/db'), src = await e.explore('src/'), top = await e.explore(''), file = await e.explore('src/db/save.js');
+  assert.equal(db.says, 'Everything that touches the disk lives here.'); assert.deepEqual(db.usedBy.map((x) => x.path), ['src/web']); assert.deepEqual(db.relies, []); assert.equal(db.testFiles, 1);
+  assert.equal(db.children.find((c) => c.name === 'save.js').says, 'Keeps orders on disk.'); assert.deepEqual(db.core.map((c) => [c.name, c.callers]), [['save', 2]]);
+  assert.deepEqual(src.children.map((c) => [c.name, c.dir]), [['db', true], ['web', true], ['math.js', false]]); assert.match(src.insideMap, /-->/);
+  assert.deepEqual((await e.explore('src/web')).relies.map((x) => x.path).sort(), ['src/db', 'src/math.js']);
+  assert.equal(file.dir, false); assert.deepEqual(file.symbols.map((s) => [s.name, s.uses]), [['save', 2]]); assert.deepEqual(file.usedBy.map((x) => x.path), ['src/web/shop.js']);
+  assert.match(top.children.find((c) => c.name === 'test').says, /^Tests: 1 file/); assert.equal((await e.overview()).children.length, 3);
+  await assert.rejects(e.explore('nope'), /not found|no file or folder/i); await assert.rejects(e.explore('../..'), /outside/);
+});

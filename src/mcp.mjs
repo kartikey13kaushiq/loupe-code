@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { Engine, MODES } from './core/engine.mjs';
 import { extFor } from './core/langs.mjs';
-import { buildOverviewPrompt } from './core/prompt.mjs';
+import { buildExplorePrompt, buildOverviewPrompt } from './core/prompt.mjs';
 import { guess } from './server.mjs';
 
 export async function startMcp(defaultRoot, version) {
@@ -78,6 +78,15 @@ export async function startMcp(defaultRoot, version) {
     return `Write the overview for the user now, using the rules and headings below.\n\n${p.system}\n\n${p.user}${v.diagram ? `\n\nThen show this map of the folders:\n\`\`\`mermaid\n${v.diagram}\n\`\`\`` : ''}`;
   }));
 
+  s.registerTool('explore_folder', {
+    title: 'Explain a folder or a file', annotations: ro,
+    description: 'What a folder or a whole file is for: what is inside with one line each, what uses it, what it relies on, and where to start. Use it to walk through a codebase folder by folder. Leave path empty for the top of the project.',
+    inputSchema: { path: z.string().default('').describe('Folder or file, relative to the project'), mode, workspace },
+  }, safe(async (a) => {
+    const v = await (await get(a.workspace)).explore(a.path), p = buildExplorePrompt(v, a.mode);
+    return `Write the explanation for the user now, using the rules and headings below. Then offer to go into one of the parts inside.\n\n${p.system}\n\n${p.user}`;
+  }));
+
   s.registerTool('review_changes', {
     title: 'What to review first', annotations: ro,
     description: 'Lists the functions changed in git, riskiest first, with reasons: pitfalls, how many places use them, and whether tests reach them. Use when someone asks to review changes, a branch or AI-written code.',
@@ -106,9 +115,12 @@ export async function startMcp(defaultRoot, version) {
     for (const h of hits.slice(0, 6)) {
       const f = await e.facts(h.file, h.start, h.end);
       o.push(`${f.symbol?.name ?? h.name} (${h.file}:${h.start}-${h.end})\n  ${h.signature}`);
-      o.push(`  Used by (${f.calledByTotal}): ${f.calledBy.map((c) => `${c.name} ${c.file}:${c.line}${c.sure ? '' : ' (likely)'}`).join('; ') || 'nothing found in this codebase'}`);
+      o.push(`  Used by (${f.calledByTotal}): ${f.calledBy.map((c) => `${c.name} ${c.file}:${c.line}${c.sure ? '' : ' (likely)'}`).join('; ') || (f.maybeTotal ? 'no certain caller' : 'nothing found in this codebase')}`);
+      if (f.maybeTotal) o.push(`  Cannot tell: ${f.maybeTotal} more ${f.maybeTotal === 1 ? 'place calls' : 'places call'} something with this name on a value of unknown type. Check these before saying who uses it: ${f.maybe.map((c) => `${c.name} ${c.file}:${c.line}`).join('; ')}${f.maybeTotal > f.maybe.length ? '; …' : ''}`);
       o.push(`  Calls: ${f.calls.map((c) => `${c.name} ${c.file}:${c.line}`).join('; ') || 'nothing else in this codebase'}`);
-      o.push(`  Tests: ${f.tests.map((t) => `"${t.name}" ${t.file}:${t.line}`).join('; ') || 'none found'}`);
+      if (f.selfCall) o.push(`  Calls itself on line ${f.selfCall}`);
+      if (f.unclear.length) o.push(`  Cannot tell where these calls go, only what they may mean: ${f.unclear.map((u) => `${u.name} (${u.could.map((x) => `${x.name} ${x.file}:${x.line}`).join(' or ')})`).join('; ')}`);
+      o.push(`  Tests: ${f.tests.map((t) => `"${t.name}" ${t.file}:${t.line}`).join('; ') || (f.testsMaybe ? `none tied to it for certain, but test files have ${f.testsMaybe} ${f.testsMaybe === 1 ? 'call' : 'calls'} to something with this name` : 'none found')}`);
     }
     if (hits.length > 6) o.push(`…and ${hits.length - 6} more with this name.`);
     return o.join('\n');

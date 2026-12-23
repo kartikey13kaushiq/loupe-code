@@ -90,8 +90,8 @@ test('uses the Claude Code command, code goes in through stdin', { skip: process
   assert.equal(ev[0].ai, 'Claude Code (haiku)'); assert.equal(ev.filter((e) => e.t).map((e) => e.t).join(''), '## In short\nHello.', JSON.stringify(ev)); assert.ok(ev.at(-1).done);
   const l = JSON.parse(fs.readFileSync(log, 'utf8').trim());
   assert.ok(l.a.includes('haiku') && !l.a.join(' ').includes('len(prices)') && l.s.includes('len(prices)'));
-  mk(`if(a.includes('--tools')){console.error("error: unknown option '--strict-mcp-config'");process.exit(1)}process.stdout.write('## In short\\nOld version.')`);
-  assert.match((await ask(12)).map((e) => e.t ?? '').join(''), /Old version/);
+  mk(`if(a.includes('--tools')){console.error("error: unknown option '--strict-mcp-config'");process.exit(1)}`);
+  assert.match((await ask(12)).at(-1).error, /Update Claude Code/); // never run with its tools on
   mk(`console.log(JSON.stringify({type:'result',is_error:true,result:'Invalid API key · Please run /login'}));process.exit(1)`);
   assert.match((await ask(15)).at(-1).error, /not signed in/);
 });
@@ -100,8 +100,10 @@ test('MCP: tools answer with facts and a format, and errors are readable', async
   const c = new Client({ name: 't', version: '1' });
   await c.connect(new StdioClientTransport({ command: process.execPath, args: [bin, 'mcp', root], env: cleanEnv }));
   const call = async (name, args) => { const r = await c.callTool({ name, arguments: args }); return { t: r.content[0].text, bad: r.isError }; };
-  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['codebase_overview', 'explain_code', 'explain_snippet', 'review_changes', 'test_gaps', 'who_uses']);
+  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['codebase_overview', 'explain_code', 'explain_snippet', 'explore_folder', 'review_changes', 'test_gaps', 'who_uses']);
+  assert.match((await c.callTool({ name: 'explore_folder', arguments: { path: '' } })).content[0].text, /Inside:[^]*What is inside/);
   assert.equal((await c.listPrompts()).prompts.length, 4);
+  try {
   let r = await call('explain_code', { file: 'shop/pricing.py', symbol: 'total', mode: 'all' });
   for (const s of ['checkout (shop/pricing.py', '```mermaid', 'shared between calls', 'test_total_discount', '## Imagine this']) assert.ok(r.t.includes(s), s);
   r = await call('explain_code', { file: path.join(root, 'shop/pricing.py'), start_line: 6 }); assert.ok(!r.bad && r.t.includes('average'), r.t.slice(0, 200));
@@ -109,9 +111,10 @@ test('MCP: tools answer with facts and a format, and errors are readable', async
   r = await call('explain_code', { file: '../../package.json' }); assert.ok(r.bad && /outside/.test(r.t));
   r = await call('explain_snippet', { code: 'def f(a):\n    return a[0]\n' }); assert.match(r.t, /f, L1-2|The code to explain: L1-2/);
   r = await call('who_uses', { name: 'OrderServiceImpl.place' }); assert.match(r.t, /OrderController.create/);
+  r = await call('who_uses', { name: 'Store.flush', workspace: path.join(import.meta.dirname, 'shapes') }); assert.match(r.t, /no certain caller/); assert.match(r.t, /Cannot tell: 1 more place calls .*unsure\.js:8/);
   r = await call('test_gaps', { file: 'shop/pricing.py' }); assert.match(r.t, /average .*NO TESTS FOUND/); assert.match(r.t, /total .*50/);
   r = await call('codebase_overview', {}); assert.match(r.t, /Corner Shop/);
-  await c.close();
+  } finally { await c.close(); } // or a failed check would leave the run hanging
 });
 
 test('command line', () => {
@@ -119,4 +122,17 @@ test('command line', () => {
   assert.match(run('explain', 'shop/pricing.py:10'), /in total[^]*checkout[^]*shared between calls/);
   assert.match(run('explain', 'shop/pricing.py:10-20', '--mode', 'diagram', '--no-ai'), /flowchart TD/);
   assert.match(run('--help'), /loupe review/);
+});
+test('settings page: add an AI, pick its model, use it; keys stay inside and go to one address only', async () => {
+  const { call } = await app(), page = async (op, body) => { const r = await call('aiPage', { op, body }); return [r.status, await r.json()]; }, saved = () => JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+  let [, v] = await page('save', { add: true, label: 'Mine', url: 'http://127.0.0.1:9/v1/', key: 'secret-1' });
+  const id = v.list.find((x) => x.label === 'Mine').id;
+  assert.equal(JSON.stringify(v).includes('secret-1'), false); assert.equal(v.list.find((x) => x.id === id).hasKey, true); assert.equal(v.list.find((x) => x.id === id).available, false);
+  [, v] = await page('save', { id, model: 'm9' }); assert.equal(v.list.find((x) => x.id === id).available, true);
+  [, v] = await page('save', { use: id }); assert.equal(v.current.model, 'm9');
+  assert.equal((await page('test', {}))[0] >= 400, true);
+  [, v] = await page('save', { id, url: 'http://other.example/v1' }); assert.equal(v.list.find((x) => x.id === id).hasKey, false); assert.equal(JSON.stringify(saved()).includes('secret-1'), false);
+  assert.match((await page('save', { add: true, url: 'file:///etc/passwd' }))[1].error, /http/); assert.match((await page('save', { use: 'nope' }))[1].error, /not in the list/);
+  [, v] = await page('save', { id, remove: true }); assert.equal(v.choice, 'auto'); assert.equal(v.list.some((x) => x.id === id), false);
+  [, v] = await page('save', { notes: 'I know Java' }); assert.equal(v.notes, 'I know Java'); await page('save', { notes: '' });
 });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Engine, MODES } from './core/engine.mjs';
-import { getProvider, listProviders, loadConfig, saveConfig } from './core/ai.mjs';
+import { getProvider, listProviders, loadConfig, saveConfig, aiView, aiSave, aiModels, aiTest } from './core/ai.mjs';
 import { hljsOf, LANGS, extFor, languageList } from './core/langs.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -38,6 +38,7 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
     },
     stamp: async ({ file }) => { const e = await need(); return { stamp: stamp(e, e.ws.safeRel(file)) }; },
     facts: async ({ file, start, end }) => (await need()).facts(file, start, end),
+    look: async ({ file, line }) => (await need()).look(file, line),
     paste: async ({ text, language }) => {
       if (!text?.trim()) throw new Error('Paste some code first.');
       if (text.length > 400_000) throw new Error('That is a lot of code. Save it to a folder and open the folder instead.');
@@ -49,8 +50,10 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
     },
     languages: async () => ({ list: languageList() }),
     overview: async () => (await need()).overview(),
+    explore: async ({ path: p }) => (await need()).explore(p),
     review: async ({ base }) => (await need()).review(base || undefined),
     ai: async ({ refresh }) => { const c = loadConfig(); const list = await listProviders(c, refresh); const cur = await getProvider(c); return { list, choice: c.provider ?? 'auto', current: cur && { id: cur.id, label: cur.label, model: cur.model }, openaiUrl: c.openaiUrl ?? '' }; },
+    aiPage: async ({ op, body = {} }) => op === 'save' ? aiSave(body) : op === 'models' ? { list: await aiModels(body.id) } : op === 'test' ? aiTest() : aiView(),
     saveAi: async ({ provider, model, apiKey, url }) => {
       const c = loadConfig(), known = { anthropic: 'anthropicKey', gemini: 'geminiKey', openai: 'openaiKey' };
       const patch = { provider };
@@ -68,9 +71,10 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
     try {
       const e = await need(), provider = await getProvider();
       if (!provider) { send({ noAi: true }); return res.end(); }
-      send({ ai: `${provider.label}${provider.model ? ` (${provider.model})` : ''}` });
+      const named = (m) => `${provider.label}${m ? ` (${m})` : ''}`;
+      send({ ai: named(provider.modelName) }); provider.onModel = (m) => send({ ai: named(m) });
       const args = { ...body, provider, signal, onText: (t) => send({ t }) };
-      const r = body.overview ? await e.explainOverview(args) : await e.explain(args);
+      const r = body.explore !== undefined ? await e.explainExplore(args) : body.overview ? await e.explainOverview(args) : await e.explain(args);
       send({ done: true, cached: r.cached });
     } catch (err) { if (!signal.aborted) send({ error: String(err.message ?? err) }); }
     res.end();

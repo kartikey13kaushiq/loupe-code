@@ -103,3 +103,35 @@ test('a file git ignores is still explained when someone opens it', async () => 
   const w = await new Engine(dir).open(); assert.equal(w.ws.files.has('old/a.html'), false);
   assert.equal((await w.facts('old/a.html', 2, 2)).symbol.name, 'words');
 });
+test('building an object reaches its constructor, also when the class has private fields', async () => {
+  const by = async (f, t) => (await on(f, t)).calledBy.map((c) => c.name);
+  assert.deepEqual(await by('Shop.java', 'Shop(int size)'), ['Street.open']); assert.deepEqual(await by('boot.php', '__construct'), ['Boot.make']);
+  assert.deepEqual(await by('stop.swift', 'init(length'), ['Rope.cut']); assert.deepEqual(await by('mix.rb', 'def initialize'), ['Person.make']);
+  assert.deepEqual(await by('Shop.java', 'int size()'), ['Street.count']);
+});
+test('calls that never come back end the path', async () => {
+  has(await on('stop.swift', 'func cut'), /-(yes|no)-> fatalError/); has(await on('macro.c', 'twice(int a)'), /a < 0\? -yes-> exit\(1\)/);
+});
+test('Ruby: modules, send, rescue without begin, templates', async () => {
+  assert.deepEqual((await on('mix.rb', 'def shout')).calledBy.map((c) => c.line), [15]);
+  const w = await on('mix.rb', 'def wave'); assert.deepEqual(w.calledBy.map((c) => c.line), [16, 21]); assert.deepEqual(w.maybe.map((c) => [c.file, c.line]), [['view.html.erb', 1], ['view.html.erb', 3]]);
+  has(await on('mix.rb', 'def greet'), /try -if it fails-> rescue ArgumentError/, /-no-> try/);
+});
+test('Kotlin: a block that builds something is drawn, inputs with a default value', async () => {
+  const f = await on('build.kt', 'fun slug'); has(f, /c in skip\? -yes-> for/); assert.deepEqual(f.symbol.params.map((p) => p.name), ['text', 'gap', 'skip']);
+});
+test('C: announcements are not calls, macros are read', async () => {
+  const f = await on('macro.c', 'twice(int a)'); assert.deepEqual([...new Set(f.calledBy.map((c) => c.name))], ['four', 'TWICE_SAFE']); assert.deepEqual(f.calls, []);
+});
+test('Python: try else, a property read on something unknown', async () => {
+  has(await on('tried.py', 'def load'), /y = int\(x\) --> y \+= 1/); assert.deepEqual((await on('tried.py', 'def reason_text')).maybe.map((c) => c.line), [16]);
+});
+test('C#: Get and Get<T> are kept apart', async () => {
+  assert.deepEqual((await on('Pipe.cs', 'public T Get')).calledBy.map((c) => c.name), ['Pipe.UseT']); assert.deepEqual((await on('Pipe.cs', 'public int Get')).calledBy.map((c) => c.name), ['Pipe.Use']);
+});
+test('super(...), a function that calls itself, Swift try await, C# #if in a class head', async () => {
+  assert.deepEqual((await e.facts('base.ts', 2, 2)).calledBy.map((c) => c.name), ['Halt.constructor']); assert.deepEqual((await e.facts('base.ts', 7, 7)).calledBy.map((c) => c.name), ['stop']);
+  assert.equal((await e.facts('base.ts', 12, 12)).selfCall, 12);
+  assert.deepEqual((await on('wait.swift', 'func load')).calledBy.map((c) => c.line), [4]);
+  assert.match((await on('Part.cs', 'int Skip')).symbol.id, /Feed\.Skip/); assert.match((await on('Part.cs', 'int Skip')).plain, /^Skips a Feed<T> item/);
+});

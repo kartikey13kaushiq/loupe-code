@@ -4,7 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import { Engine, MODES } from '../core/engine.mjs';
 import { setWasmDir } from '../core/parser.mjs';
-import { getProvider, listProviders, loadConfig, saveConfig } from '../core/ai.mjs';
+import { getProvider, loadConfig, aiView, aiSave, aiModels, aiTest } from '../core/ai.mjs';
 import { extFor } from '../core/langs.mjs';
 import { parseSections } from '../ui/md.js';
 
@@ -22,11 +22,23 @@ export function activate(ctx) {
   function engineFor(root) {
     if (!engines.has(root)) {
       const e = new Engine(root);
+      e.editor = editorLinks(root);
+      e.onConfirmed = async (file, start, end) => { if (panel && current?.e === e) { const facts = await e.facts(file, start, end); panel.webview.postMessage({ type: 'update', facts }); if (marked?.facts.file === facts.file && marked.facts.start === facts.start && marked.facts.end === facts.end) { marked.facts = facts; mark(); } } };
       e.opening = vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Loupe is reading the project' }, () => e.open());
       e.opening.then(undefined, () => engines.delete(root));
       engines.set(root, e);
     }
     return engines.get(root);
+  }
+  /** The language tools already in this editor: Java, Python, C#, TypeScript and so on. */
+  function editorLinks(root) {
+    const ask = async (command, file, row, col) => {
+      const uri = vscode.Uri.file(path.join(root, file));
+      const l = await vscode.commands.executeCommand(command, uri, new vscode.Position(row, col)).then((x) => x, () => null) ?? [];
+      return l.map((d) => ({ u: d.targetUri ?? d.uri, r: d.targetSelectionRange ?? d.targetRange ?? d.range })).filter((d) => d.u && d.r)
+        .map((d) => ({ path: d.u.scheme === 'file' ? d.u.fsPath : path.join(path.parse(root).root, 'elsewhere', 'library'), row: d.r.start.line, col: d.r.start.character })); // jdt:// and the like are libraries
+    };
+    return { name: 'your editor', definitions: (...a) => ask('vscode.executeDefinitionProvider', ...a), references: (...a) => ask('vscode.executeReferenceProvider', ...a) };
   }
   /** Engine and file name for a document, with unsaved edits included. */
   async function locate(doc) {
@@ -80,34 +92,18 @@ export function activate(ctx) {
     if (pick === 'auto') { const l = await editorModels(); const c = l.filter((m) => m.vendor === 'copilot'); if (l.length) return fromModel(cheapFirst(c.length ? c : l)); return getProvider(loadConfig()); }
     return getProvider({ ...loadConfig(), provider: pick });
   }
-  async function chooseAi() {
-    const [models, others] = await Promise.all([editorModels(), listProviders(loadConfig(), true)]);
-    const now = ctx.globalState.get('ai', 'auto');
-    const sep = (label) => ({ label, kind: vscode.QuickPickItemKind.Separator });
-    const item = (id, label, detail) => ({ id, label, detail, description: id === now ? 'in use' : '' });
-    const got = await vscode.window.showQuickPick([
-      item('auto', 'Pick for me', 'Uses your editor\'s AI if there is one, then Claude Code, then the rest'),
-      ...(models.length ? [sep('From this editor'), ...models.map((m) => item(`editor:${m.id}`, m.name, m.vendor === 'copilot' ? 'Uses your Copilot plan' : `From ${m.vendor}`))] : []),
-      sep('Others'), ...others.map((p) => item(p.id, p.label, p.available ? `Ready. ${p.note}` : p.note)),
-      item('none', 'No AI', 'Only what Loupe can work out by itself'),
-    ], { title: 'Which AI should write the explanations?', matchOnDetail: true });
-    if (!got) return;
-    const p = others.find((x) => x.id === got.id);
-    if (p?.hasUrl) {
-      const c = loadConfig();
-      const url = await vscode.window.showInputBox({ title: 'Address of the service', value: c.openaiUrl ?? 'https://api.openai.com/v1', ignoreFocusOut: true });
-      const model = url && await vscode.window.showInputBox({ title: 'Model name', value: p.model, ignoreFocusOut: true });
-      if (!model) return;
-      saveConfig({ openaiUrl: url, models: { ...c.models, openai: model } });
-    }
-    if (p?.needsKey && (!p.available || p.hasUrl) && !p.hasKey) {
-      const k = await vscode.window.showInputBox({ title: `${p.label} key`, prompt: 'Saved in a settings file on this computer, and sent only to this AI.', password: true, ignoreFocusOut: true });
-      if (!k && !p.hasUrl) return;
-      if (k) saveConfig({ [{ anthropic: 'anthropicKey', gemini: 'geminiKey', openai: 'openaiKey' }[p.id]]: k.trim() });
-    } else if (p && !p.available && !p.hasUrl) { vscode.window.showWarningMessage(`${p.label} was not found on this computer.`); return; }
-    await listProviders(loadConfig(), true);
-    await ctx.globalState.update('ai', got.id);
-    panel?.webview.postMessage({ type: 'again' });
+  /** The settings page: this editor's own models (Copilot) first, then everything Loupe can use by itself. */
+  async function chooseAi() { await openPanel(); panel?.webview.postMessage({ type: 'settings' }); }
+  async function aiPage(op, body) {
+    if (op === 'models') return body.id.startsWith('editor:') ? [] : aiModels(body.id);
+    if (op === 'test') { const p = await provider(); return aiTest(p ?? undefined); }
+    if (op === 'save' && body.use) { if (body.use.startsWith('editor:') || ['auto', 'none'].includes(body.use)) { await ctx.globalState.update('ai', body.use); return aiPage('view'); } await ctx.globalState.update('ai', body.use); }
+    const v = op === 'save' ? await aiSave(body.use ? { ...body, use: undefined } : body) : await aiView();
+    if (op === 'save' && body.add) { const mine = v.list.filter((p) => p.custom).at(-1); if (mine?.available) await ctx.globalState.update('ai', mine.id); }
+    if (op === 'save' && body.remove && ctx.globalState.get('ai') === body.id) await ctx.globalState.update('ai', 'auto');
+    const models = await editorModels(), cur = await provider();
+    return { ...v, choice: ctx.globalState.get('ai', 'auto'), current: cur && { id: cur.id === 'editor' ? `editor:${cur.model}` : cur.id, label: cur.label, model: cur.id === 'editor' ? '' : cur.model, modelName: cur.id === 'editor' ? '' : cur.modelName },
+      list: [...models.map((m) => ({ id: `editor:${m.id}`, label: m.name, note: m.vendor === 'copilot' ? 'Uses your Copilot plan' : `From ${m.vendor}`, available: true, fixed: true })), ...v.list] };
   }
 
   /* ---------- panel ---------- */
@@ -121,10 +117,14 @@ export function activate(ctx) {
     w.onDidReceiveMessage(async (m) => {
       if (m.type === 'ready') ready();
       if (m.type === 'copy') vscode.env.clipboard.writeText(m.text);
-      if (m.type === 'ai') chooseAi();
+      if (m.type === 'aiPage') aiPage(m.op, m.body ?? {}).then((result) => ({ result }), (e) => ({ error: String(e.message ?? e) })).then((r) => panel?.webview.postMessage({ type: 'aiPage', id: m.id, ...r }));
       if (m.type === 'mode') { mode = m.mode; ctx.globalState.update('mode', mode); bar(); }
       if (m.type === 'stop') { stops.get(m.id)?.abort(); stops.delete(m.id); }
+      if (m.type === 'look' && current) current.e.look(m.file, m.line).then((facts) => facts, () => null).then((facts) => panel?.webview.postMessage({ type: 'look', id: m.id, facts }));
+      if (m.type === 'walk') walkTo(m.at);
+      if (m.type === 'explore' && current) exploreAt(current.e, m.path);
       if (m.type === 'goto' && current) goto(m.file, m.start, m.end);
+      if (m.type === 'open' && current) { const ed = await goto(m.file, m.start, m.end), n = ed.document.lineCount - 1, b = Math.min(m.end - 1, n); await explain(ed, new vscode.Selection(Math.min(m.start - 1, n), 0, b, ed.document.lineAt(b).text.length)); }
       if (m.type === 'explain') {
         const ac = new AbortController(); stops.set(m.id, ac);
         const send = (event) => panel?.webview.postMessage({ type: 'event', id: m.id, event });
@@ -132,15 +132,16 @@ export function activate(ctx) {
         try {
           const p = await provider();
           if (!p) return send({ noAi: true });
-          send({ ai: p.label });
+          const named = (m) => `${p.label}${m && p.id !== 'editor' ? ` (${m})` : ''}`;
+          send({ ai: named(p.modelName) }); p.onModel = (m) => send({ ai: named(m) });
           const args = { ...m.body, provider: p, signal: ac.signal, onText: (t) => send({ t }) };
-          const r = m.body.overview ? await e.explainOverview(args) : await e.explain(args);
+          const r = m.body.explore !== undefined ? await e.explainExplore(args) : m.body.overview ? await e.explainOverview(args) : await e.explain(args);
           send({ done: true, cached: r.cached });
-          if (!m.body.overview) finished({ ...m.body, text: r.text, engine: e });
+          if (!m.body.overview && m.body.explore === undefined) finished({ ...m.body, text: r.text, engine: e });
         } catch (err) { if (!ac.signal.aborted) send({ error: String(err.message ?? err) }); } finally { stops.delete(m.id); }
       }
     });
-    panel.onDidDispose(() => { for (const s of stops.values()) s.abort(); stops.clear(); panel = null; });
+    panel.onDidDispose(() => { for (const s of stops.values()) s.abort(); stops.clear(); panel = null; clearMarks(); walkTo(null); });
     w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${w.cspSource}; style-src ${w.cspSource} 'unsafe-inline'; font-src ${w.cspSource}; img-src ${w.cspSource} data:"><link rel="stylesheet" href="${u('panel.css')}"></head><body><div id="hello">Select some code to see it explained here.</div><div id="card" class="view" hidden></div><div id="page" class="view" hidden></div><script type="module" src="${u('panel.js')}"></script></body></html>`;
     return panelReady;
   }
@@ -153,12 +154,70 @@ export function activate(ctx) {
       const col = vscode.window.visibleTextEditors.find((x) => x.document.uri.fsPath === uri.fsPath)?.viewColumn ?? current.column ?? vscode.ViewColumn.One;
       ed = await vscode.window.showTextDocument(uri, { viewColumn: col, preserveFocus: true, preview: true });
     }
+    // The code and Loupe side by side, never one on top of the other.
+    if (panel && panel.viewColumn === ed.viewColumn) panel.reveal((ed.viewColumn ?? 1) + 1, true);
     const n = ed.document.lineCount, a = Math.min(Math.max(1, start), n) - 1, b = Math.min(Math.max(start, end || start), n) - 1;
     ed.revealRange(new vscode.Range(a, 0, b, 0), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     ed.setDecorations(flash, [new vscode.Range(a, 0, b, 0)]);
     setTimeout(() => ed.setDecorations(flash, []), 1800);
+    return ed;
   }
   const flash = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground') });
+
+  /* ---------- marks in the code: what is explained, where it starts, where it can be left ---------- */
+  const V = vscode.OverviewRulerLane, tint = (c) => new vscode.ThemeColor(c);
+  const side = (color, word, lane = V.Right) => vscode.window.createTextEditorDecorationType({ isWholeLine: true, overviewRulerColor: tint(color), overviewRulerLane: lane, after: { color: tint(color), margin: '0 0 0 2.5em', fontStyle: 'italic' }, borderColor: tint(color), borderStyle: 'solid', borderWidth: '0 0 0 4px', gutterIconPath: vscode.Uri.joinPath(ctx.extensionUri, 'media', `${word}.svg`), gutterIconSize: 'contain' });
+  const marks = {
+    area: vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: tint('loupe.area'), borderColor: tint('loupe.entry'), borderStyle: 'solid', borderWidth: '0 0 0 2px', overviewRulerColor: tint('loupe.entry'), overviewRulerLane: V.Left }),
+    entry: side('loupe.entry', 'entry'), exit: side('loupe.exit', 'exit'), error: side('loupe.error', 'error'),
+  };
+  const walkMark = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: tint('loupe.walk'), borderColor: tint('loupe.entry'), borderStyle: 'solid', borderWidth: '0 0 0 6px', overviewRulerColor: tint('loupe.entry'), overviewRulerLane: V.Full });
+  /** The walk through the chart is on these lines now. */
+  async function walkTo(w) {
+    for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(walkMark, []);
+    if (!w || !current) return;
+    let ed;
+    if (current.doc) ed = vscode.window.visibleTextEditors.find((x) => x.document === current.doc);
+    else { const p = vscode.Uri.file(current.e.ws.abs(current.e.ws.safeRel(w.file))); ed = vscode.window.visibleTextEditors.find((x) => x.document.uri.fsPath === p.fsPath) ?? await vscode.window.showTextDocument(p, { viewColumn: current.column ?? vscode.ViewColumn.One, preserveFocus: true }); }
+    if (!ed) return;
+    const n = ed.document.lineCount, r = new vscode.Range(Math.min(w.start, n) - 1, 0, Math.min(w.end, n) - 1, 0);
+    ed.setDecorations(walkMark, [r]); ed.revealRange(r, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+  let marked = null; // { uri, version, facts, stops }
+  const short = (t, n = 60) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  function wipe() { for (const ed of vscode.window.visibleTextEditors) for (const m of Object.values(marks)) ed.setDecorations(m, []); }
+  function clearMarks() { marked = null; wipe(); vscode.commands.executeCommand('setContext', 'loupe.marked', false); }
+  function mark() {
+    wipe();
+    if (!marked || !cfg().get('marks', true)) return;
+    const { facts: f } = marked, w = f.ways, a = f.scope === 'whole' ? f.symbol.start : f.start, b = f.scope === 'whole' ? f.symbol.end : f.end;
+    for (const ed of vscode.window.visibleTextEditors) {
+      if (ed.document.uri.toString() !== marked.uri) continue;
+      const n = ed.document.lineCount, row = (l) => Math.min(Math.max(1, l), n) - 1, line = (l, contentText, hoverMessage) => ({ range: new vscode.Range(row(l), 0, row(l), 1e4), hoverMessage, renderOptions: { after: { contentText } } });
+      ed.setDecorations(marks.area, [new vscode.Range(row(a), 0, row(b), 0)]);
+      if (!w) continue;
+      const from = f.calledBy.slice(0, 6), who = new vscode.MarkdownString(from.length ? `**Entered from**\n\n${from.map((c) => `- ${code(c.name)} ${plainText(c.file)}:${c.line}`).join('\n')}${f.calledByTotal > 6 ? `\n- and ${f.calledByTotal - 6} more` : ''}` : 'Loupe found nothing that calls it by name.');
+      ed.setDecorations(marks.entry, [line(w.entry.line, `→ entry${f.scope === 'whole' && f.calledByTotal ? `, used in ${f.calledByTotal} place${f.calledByTotal > 1 ? 's' : ''}` : ''}`, f.scope === 'whole' ? who : undefined)]);
+      const word = (x) => x.kind === 'error' ? '← exit: stops with an error' : x.kind === 'return' ? '← exit' : x.kind === 'end' ? '← exit: end of the function' : `↓ ${x.text}`;
+      const one = (x, i, l) => line(x.line, `${word(x)}${l.length > 1 && x.kind !== 'on' ? ` (${i + 1} of ${l.length})` : ''}${x.when ? `, ${short(x.when)}` : ''}`);
+      const out = w.exits.map(one);
+      ed.setDecorations(marks.exit, out.filter((_, i) => w.exits[i].kind !== 'error')); ed.setDecorations(marks.error, out.filter((_, i) => w.exits[i].kind === 'error'));
+    }
+  }
+  function setMarks(doc, facts) {
+    marked = { uri: doc.uri.toString(), facts, stops: [...new Set([facts.ways?.entry.line ?? facts.start, ...(facts.ways?.exits ?? []).map((x) => x.line)])].sort((x, y) => x - y) };
+    vscode.commands.executeCommand('setContext', 'loupe.marked', true);
+    mark();
+  }
+  /** Walk from the entry to each exit and round again. */
+  async function nextStop() {
+    if (!marked) return vscode.window.showInformationMessage('Explain some code first. Loupe then marks where it starts and where it can be left.');
+    const ed = vscode.window.visibleTextEditors.find((x) => x.document.uri.toString() === marked.uri) ?? await vscode.window.showTextDocument(vscode.Uri.parse(marked.uri));
+    const l = marked.stops, now = ed.selection.active.line + 1, to = l.find((x) => x > now) ?? l[0], p = new vscode.Position(Math.min(to, ed.document.lineCount) - 1, ed.document.lineAt(Math.min(to, ed.document.lineCount) - 1).firstNonWhitespaceCharacterIndex);
+    ed.selection = new vscode.Selection(p, p);
+    ed.revealRange(new vscode.Range(p, p), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    vscode.window.showTextDocument(ed.document, { viewColumn: ed.viewColumn, preserveFocus: false });
+  }
 
   /* ---------- explaining ---------- */
   async function explain(ed, sel = ed.selection, m = mode) {
@@ -168,6 +227,7 @@ export function activate(ctx) {
       const facts = await e.facts(rel, a, b);
       mode = m;
       current = { e, doc, column: ed.viewColumn };
+      setMarks(ed.document, facts);
       await openPanel();
       panel?.webview.postMessage({ type: 'show', facts, mode });
       bar();
@@ -191,7 +251,7 @@ export function activate(ctx) {
     status.show();
   }
   function paint() { for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(magnifier, lens && usable(ed) ? [new vscode.Range(0, 0, ed.document.lineCount, 0)] : []); }
-  function setLens(on) { lens = on; vscode.commands.executeCommand('setContext', 'loupe.on', on); paint(); bar(); if (on && usable(vscode.window.activeTextEditor)) locate(vscode.window.activeTextEditor.document).catch(() => {}); }
+  function setLens(on) { lens = on; vscode.commands.executeCommand('setContext', 'loupe.on', on); paint(); bar(); if (!on) clearMarks(); if (on && usable(vscode.window.activeTextEditor)) locate(vscode.window.activeTextEditor.document).catch(() => {}); }
 
   const code = (s) => '`' + String(s).replace(/`/g, "'") + '`';
   const cmd = (label, id, arg) => `[${label}](command:${id}${arg === undefined ? '' : `?${encodeURIComponent(JSON.stringify([arg]))}`})`;
@@ -205,7 +265,7 @@ export function activate(ctx) {
       if (!inSel && !doc.lineAt(pos).text.trim()) return;
       const { e, rel } = await locate(doc);
       const [a, b] = inSel ? span(sel) : [pos.line + 1, pos.line + 1];
-      const f = await e.facts(rel, a, b);
+      const f = await e.facts(rel, a, b, { quick: true });
       if (token.isCancellationRequested) return;
       const md = new vscode.MarkdownString('', true);
       md.isTrusted = { enabledCommands: ['loupe.explainAs', 'loupe.copyHover'] };
@@ -275,14 +335,60 @@ export function activate(ctx) {
   on('loupe.reviewChanges', () => review(base));
   on('loupe.compare', async () => { const b = await vscode.window.showInputBox({ title: 'Compare with which branch or commit?', placeHolder: 'main', prompt: 'Leave empty for changes that are not committed yet.', value: base }); if (b !== undefined) review(b.trim() || undefined); });
   on('loupe.openChange', async (i) => { const ed = await vscode.window.showTextDocument(vscode.Uri.file(list.engine.ws.abs(i.file))); const s = new vscode.Selection(i.start - 1, 0, i.end - 1, ed.document.lineAt(Math.min(i.end, ed.document.lineCount) - 1).text.length); quiet = true; ed.selection = s; ed.revealRange(s, vscode.TextEditorRevealType.InCenterIfOutsideViewport); explain(ed, s); });
+  async function exploreAt(e, rel) {
+    try {
+      const view = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Loupe is looking at it' }, async () => { await e.opening; return e.explore(rel); });
+      current = { e, column: vscode.ViewColumn.One }; clearMarks();
+      await openPanel();
+      panel?.webview.postMessage({ type: 'explore', view });
+    } catch (err) { vscode.window.showErrorMessage(`Loupe: ${err.message ?? err}`); }
+  }
+  on('loupe.explore', async (uri) => {
+    uri ??= vscode.window.activeTextEditor?.document.uri;
+    const f = uri?.scheme === 'file' ? vscode.workspace.getWorkspaceFolder(uri) : null;
+    if (!f) return vscode.window.showInformationMessage('Open a project folder first, then right-click a file or folder in it.');
+    const e = engineFor(f.uri.fsPath); exploreAt(e, e.ws.rel(uri.fsPath));
+  });
+  /** The agent: a guided walk in the chat the person already uses. It is only filled in; they press Enter. */
+  async function openAgent(about) {
+    const where = cfg().get('agentIn', 'auto'), claude = vscode.extensions.getExtension('anthropic.claude-code');
+    const start = about ? `Explain ${about} to me.` : 'Walk me through this project.';
+    if (where === 'claude' || where === 'auto' && claude) {
+      if (!claude) return vscode.window.showWarningMessage('Claude Code is not installed in this editor.');
+      const guide = fs.readFileSync(path.join(ctx.extensionPath, 'agents', 'loupe.agent.md'), 'utf8').replace(/^---[^]*?---\s*/, '');
+      const known = fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'skills', 'loupe', 'SKILL.md'));
+      const prompt = known ? `/loupe ${start}` : `${start}\n\n${guide}`;
+      const [a, b, c] = String(claude.packageJSON.version).split('.').map(Number);
+      try { if (a > 2 || a === 2 && (b > 1 || b === 1 && c >= 330)) { await claude.activate(); return await vscode.commands.executeCommand('claude-vscode.sidebar.open', { prompt }); } } catch { /* use the link below */ }
+      return vscode.env.openExternal(vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?prompt=${encodeURIComponent(prompt)}`));
+    }
+    try { await vscode.commands.executeCommand('workbench.action.chat.open', { mode: 'Loupe', query: `Use the Loupe tools. ${start}`, isPartialQuery: true }); } catch { vscode.window.showWarningMessage('This editor has no chat that Loupe can open. Install Copilot or Claude Code.'); }
+  }
+  on('loupe.agent', () => openAgent());
+  on('loupe.agentHere', (uri) => { const f = uri && vscode.workspace.getWorkspaceFolder(uri), rel = f && path.relative(f.uri.fsPath, uri.fsPath).split(path.sep).join('/'); openAgent(rel ? `\`${rel}\`` : undefined); });
+
+  /* The first thing in the Loupe side bar: everything it can do, one click each. */
+  const home = [
+    ['Open the Loupe agent', 'comment-discussion', 'loupe.agent', 'A guided walk through this project, in chat'],
+    ['Explain the whole project', 'project', 'loupe.overview', 'What it is for, folder by folder'],
+    ['Explore the open file', 'file-code', 'loupe.explore', 'What it is for, what is inside, who uses it'],
+    ['Explain the selected code', 'search', 'loupe.explain', 'Marks where it starts and every way out'],
+    ['Show what changed', 'git-compare', 'loupe.reviewChanges', 'Riskiest first'],
+    ['AI and models', 'settings-gear', 'loupe.chooseAi', 'Pick who writes the explanations, set the model, add your own'],
+  ];
+  ctx.subscriptions.push(vscode.window.registerTreeDataProvider('loupe.home', { getTreeItem: (x) => x, getChildren: (x) => x ? [] : home.map(([label, icon, command, tooltip]) => { const t = new vscode.TreeItem(label); t.iconPath = new vscode.ThemeIcon(icon); t.command = { command, title: label }; t.tooltip = tooltip; return t; }) }));
+
+  on('loupe.nextStop', nextStop);
+  on('loupe.clearMarks', clearMarks);
   on('loupe.chooseAi', chooseAi);
 
   let quiet = false;
   ctx.subscriptions.push(
-    status, magnifier, flash, treeView, changed,
+    status, magnifier, flash, ...Object.values(marks), walkMark, treeView, changed,
     vscode.languages.registerHoverProvider([{ scheme: 'file' }, { scheme: 'untitled' }], { provideHover: (...a) => hover.provideHover(...a).catch(() => undefined) }),
-    vscode.window.onDidChangeVisibleTextEditors(paint),
-    vscode.workspace.onDidChangeTextDocument((ev) => { if (lens && vscode.window.visibleTextEditors.some((x) => x.document === ev.document)) paint(); }),
+    vscode.window.onDidChangeVisibleTextEditors(() => { paint(); mark(); }),
+    vscode.workspace.onDidChangeTextDocument((ev) => { if (marked && ev.contentChanges.length && ev.document.uri.toString() === marked.uri) clearMarks(); // the lines have moved
+      if (lens && vscode.window.visibleTextEditors.some((x) => x.document === ev.document)) paint(); }),
     vscode.window.onDidChangeTextEditorSelection((ev) => {
       clearTimeout(timer);
       if (quiet) { quiet = false; return; }

@@ -11,6 +11,15 @@ Point at code and read what it means. Loupe is for people who review code they d
 
 No VS Code? Drag a project folder onto **Open Loupe.bat**. Loupe opens in your browser. You can also paste code there.
 
+## Finding your way in VS Code
+
+- **Highlight and exits.** The code being explained is highlighted. An arrow marks where it starts, and every place it can be left: each `return`, each error, and the end. Press **Ctrl+Alt+N** to walk from one to the next, and **Esc** to clear the marks. Rest the mouse on the entry line to see who calls it.
+- **Walk through it.** Press the button on any function. A lens travels the flowchart and the matching line lights up in your code. Press Play to watch it find every way out at reading pace, with Slow, Normal and Fast, or answer each question yourself. Click any box to see how the code gets there. It follows the chart; it never runs your code.
+- **The map.** Who uses a function, and what it relies on, as threads through a lens. Click a name to move there.
+- **The Loupe agent.** Click the Loupe icon in the left bar, then **Open the Loupe agent** (or press **Ctrl+Alt+G**). It walks you through the project step by step, in Claude Code or in Copilot Chat. The first message is filled in for you: press Enter. In Claude Code you can also type `/loupe`; in Copilot Chat, pick **Loupe** in the agent list.
+- **Explore with Loupe.** Right-click any file or folder. You see who uses it and what it needs as threads through a lens, and what is inside as tiles. Point at a tile to see what it uses. Click a folder or file to go in, or a function to have it explained next to its code.
+- **Checked by your editor.** Loupe asks the language tools you already have (Java, Python, C#, TypeScript and so on) to confirm its links. Those links say "checked". Without such a tool, Loupe relies on its own reading.
+
 ## The four modes
 
 | Mode | What you get |
@@ -23,21 +32,22 @@ No VS Code? Drag a project folder onto **Open Loupe.bat**. Loupe opens in your b
 ## More than one line
 
 - **What changed**: every function changed in git, riskiest first. Risk goes up with pitfalls, with how many places use the code, and when no test reaches it. Tick off what you have read.
-- **Whole project**: what the project is for, how its folders connect, and where to start reading.
+- **Whole project**: what the project is for, one line about each folder, how the folders connect, and where to start reading.
 
 ## Which AI does it use?
 
-Loupe works out callers, tests, diagrams and common mistakes **without any AI**, so those parts are always there and cannot be made up. The AI adds the story in plain words. Loupe uses the first of these it finds, or the one you choose:
+Loupe works out callers, tests, diagrams and common mistakes **without any AI**, so those parts are always there and cannot be made up. The AI adds the story in plain words. Loupe picks a ready one for you (never Copilot's, Codex's, OpenCode's or Antigravity's own program unless you choose it), or uses the one you choose:
 
 | AI | Needs |
 | --- | --- |
 | Copilot or any model in VS Code | Your Copilot plan (inside VS Code only) |
-| Claude Code | Your Claude subscription, signed in. Uses Haiku |
+| Claude Code | Your Claude subscription, signed in. Uses the newest Haiku unless you pick another |
+| GitHub Copilot, Codex, OpenCode or Antigravity programs | The program installed and signed in |
 | Claude API, Gemini | A key |
 | OpenAI, OpenRouter, LM Studio and others | An address and a model name |
 | Ollama | A model on this computer. Code never leaves it |
 
-Change it with **Loupe: Choose an AI** in VS Code, or the AI button in the app.
+Change it on the **AI and models** page: in VS Code, click the Loupe icon in the left bar, then **AI and models**; in the app, click the AI button. There you can pick the model (each shown with its version), paste a key, try it, add any service that speaks the OpenAI format (OpenAI, OpenRouter, Groq, LM Studio and so on), and tell the AI about yourself.
 
 **What is sent:** the code you selected, short pieces of its callers, the code it calls and its tests, and the start of the README. Things that look like passwords or keys are hidden first. Ollama keeps everything local. Answers are saved in `.loupe` in your home folder for 30 days, so asking twice is free.
 
@@ -47,6 +57,7 @@ Here the assistant you are already talking to writes the explanation, using Loup
 
 - "Use loupe to explain `src/orders.py` lines 20 to 45 like I'm 10"
 - "Use loupe to review my changes"
+- "Use loupe to explore the `src/orders` folder"
 - "Who uses `UserService.save`?"
 - "Which edge cases are not tested in `billing.ts`?"
 
@@ -64,6 +75,7 @@ Install.bat sets up Claude Code. In VS Code, Copilot sees Loupe once the extensi
 ```
 node dist/loupe.cjs explain src/app.py:10-40 --mode kid
 node dist/loupe.cjs review main
+node dist/loupe.cjs explore src/orders
 node dist/loupe.cjs explain src/app.py:10-40 --json   # just the facts, no AI
 ```
 
@@ -98,3 +110,13 @@ npm run package   # builds dist/ and loupe.vsix
 To add a check, edit `rules.mjs`. To add a grammar, add one line to `langs.mjs` and, if its names are unusual, one to `adapt.mjs`. A language without a grammar needs nothing.
 
 Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license.
+
+## How accurate is it?
+
+An answer counts as right only when every detail is right: position, callers, calls, tests, chart and warnings. The projects were new to Loupe, and the graders were AI.
+
+- **Reading alone, 12 languages:** 70% of 110 functions were right in every detail, and 94% of single facts.
+- **In VS Code, with the editor checking the links:** 90% of 40 functions, and 97% of single facts. Only Python, JavaScript and TypeScript were measured, and an earlier set of 40, before the last fixes, got 55%.
+
+These are small samples. Details are in `SPEC.md`, section 11. Check callers and tests yourself before a risky change.
+
