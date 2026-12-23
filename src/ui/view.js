@@ -46,13 +46,13 @@ export function createView(el, host) {
   function schedule() { if (queued) return; queued = true; setTimeout(() => { queued = false; render(); }, 60); }
 
   const md = (t) => renderMd(t, { total: facts.total });
-  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
+  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.how === 'value' ? ', passes it along' : c.how === 'type' ? ', names it' : ''}${c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
   const few = (list, n, title, total = list.length) => list.length ? `<div class="fact"><h4>${title}</h4><ul>${list.slice(0, n).map(place).join('')}</ul>${list.length > n ? `<details><summary>${total - n} more</summary><ul>${list.slice(n).map(place).join('')}</ul></details>` : ''}</div>` : '';
 
   function sections() {
     const s = parseSections(state.text), f = facts, out = [];
     const add = (id, title, html) => html && out.push(`<section data-id="${id}"><h3>${title}</h3>${html}</section>`);
-    const lead = s['in short'] ? md(s['in short']) : f.plain ? md(f.plain) : f.parsed ? '' : `<p>${esc(f.language)} is not a language Loupe can check on its own, so this explanation relies on the AI.</p>`;
+    const lead = s['in short'] ? md(s['in short']) : f.plain ? md(f.plain) : f.parsed ? '' : `<p>${esc(f.language)} has no functions to trace, so this explanation relies on the AI.</p>`;
     const simple = mode === 'simple' || mode === 'all';
     if (mode !== 'kid' && lead) out.push(`<div class="lead">${lead}</div>`);
     if (mode === 'kid' && !state.text && f.plain) out.push(`<div class="lead">${md(f.plain)}</div>`);
@@ -62,8 +62,8 @@ export function createView(el, host) {
       add('does', 'What it does', s['what it does'] && md(s['what it does']));
       const names = (l) => l.map((n) => `<button class="link" data-line="${n.line}"><code>${esc(n.name)}</code></button> <span class="where">line ${n.line}</span>`).join(', ');
       const flow = [f.needs.length ? `<p class="flowline">Uses ${names(f.needs)} from above.</p>` : '', f.changes.length ? `<p class="flowline">Sets ${names(f.changes)}, used further down.</p>` : ''].join('');
-      const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.symbol.isTest && f.symbol.kind !== 'class' ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
-      add('fits', 'How it fits', [s['how it fits'] && md(s['how it fits']), flow, few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, few(f.calls, 4, 'Relies on')].filter(Boolean).join(''));
+      const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.maybeTotal && !f.symbol.isTest && f.symbol.kind !== 'class' ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
+      add('fits', 'How it fits', [s['how it fits'] && md(s['how it fits']), flow, few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map(place).join('')}</ul></details>` : '', few(f.calls, 4, 'Relies on')].filter(Boolean).join(''));
       add('idea', 'The idea behind it', s['the idea behind it'] && md(s['the idea behind it']));
       add('risks', 'Watch out', risks(s['watch out']));
       add('tests', 'Tests', tests(s.tests));
@@ -112,7 +112,7 @@ export function createView(el, host) {
     const f = facts;
     if (!f.symbol || f.symbol.kind === 'class' && !f.tests.length || f.isTestFile) return ai ? md(ai) : '';
     const list = f.tests.map((t) => `<li><button class="link" data-file="${esc(t.file)}" data-at="${t.line}">${esc(t.name)}</button> <span class="where">${t.inputs.length ? `tries <code>${esc(t.inputs[0])}</code>${t.inputs.length > 1 ? ` and ${t.inputs.length - 1} more` : ''}` : `reaches it through ${esc(t.via.join(', '))}`}</span></li>`);
-    const have = list.length ? `<ul>${list.slice(0, 5).join('')}</ul>${f.testsTotal > 5 ? `<details><summary>${f.testsTotal - 5} more</summary><ul>${list.slice(5).join('')}</ul></details>` : ''}` : '<p class="none">No test in this codebase reaches this code.</p>';
+    const have = list.length ? `<ul>${list.slice(0, 5).join('')}</ul>${f.testsTotal > 5 ? `<details><summary>${f.testsTotal - 5} more</summary><ul>${list.slice(5).join('')}</ul></details>` : ''}` : f.testsMaybe ? `<p class="none">No test could be tied to this code. Test files have ${f.testsMaybe} ${f.testsMaybe === 1 ? 'call' : 'calls'} to something with this name, so it may still be tested.</p>` : '<p class="none">No test in this codebase reaches this code.</p>';
     const tryIt = !ai && f.edgeCases.length ? `<h4>Try to break it with</h4><ul>${f.edgeCases.map((e) => `<li><code>${esc(e.input)}</code>: ${esc(e.try)}. <span class="where">${esc(e.why)}</span></li>`).join('')}</ul>` : '';
     return have + (ai ? md(ai) : '') + tryIt;
   }

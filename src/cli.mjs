@@ -1,4 +1,5 @@
 import path from 'node:path';
+import v8 from 'node:v8';
 import { spawn } from 'node:child_process';
 import { setWasmDir } from './core/parser.mjs';
 import { Engine, MODES } from './core/engine.mjs';
@@ -9,12 +10,14 @@ const HELP = `Loupe: understand code you did not write.
 
   loupe [folder]                          open the app on a folder
   loupe [folder] --at src/app.py:10-20    open it on some lines
-  loupe explain <file>[:10-20] [--mode simple|kid|diagram|all] [--no-ai]
+  loupe explain <file>[:10-20] [--mode simple|kid|diagram|all] [--no-ai | --json]
   loupe review [branch]                   list changed code, riskiest first
   loupe mcp [folder]                      run as an MCP server
 
   --port 4870     fixed port for the app      --no-open     do not open the browser`;
 
+// Some grammars make V8 spend many seconds optimising one giant function. The plain build is faster overall.
+v8.setFlagsFromString('--liftoff-only');
 const here = __dirname;
 setWasmDir(path.join(here, 'wasm'));
 const argv = process.argv.slice(2);
@@ -26,7 +29,7 @@ const target = (s) => { const m = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(s); retur
 async function main() {
   if (has('--help') || has('-h')) return console.log(HELP);
   if (has('--version')) return console.log(__VERSION__);
-  const mode = flag('--mode') ?? 'simple', at = flag('--at'), port = +(flag('--port') ?? 0), noOpen = has('--no-open'), noAi = has('--no-ai');
+  const mode = flag('--mode') ?? 'simple', at = flag('--at'), port = +(flag('--port') ?? 0), noOpen = has('--no-open'), noAi = has('--no-ai'), json = has('--json');
   const [cmd, arg] = argv;
 
   if (cmd === 'mcp') { const { startMcp } = await import('./mcp.mjs'); return startMcp(path.resolve(arg ?? process.cwd()), __VERSION__); }
@@ -35,6 +38,7 @@ async function main() {
     if (!MODES[mode]) throw new Error(`Modes are: ${Object.keys(MODES).join(', ')}.`);
     const t = target(arg), e = await new Engine(process.cwd()).open();
     const f = await e.facts(t.file, t.start, t.end);
+    if (json) { delete f.diagrams; return console.log(JSON.stringify(f, null, 1)); }
     console.log(`\n${f.file}:${f.start}${f.end > f.start ? `-${f.end}` : ''}${f.symbol ? `  in ${f.symbol.name}` : ''}\n${f.plain ?? ''}`);
     if (f.calledBy.length) console.log(`\nUsed by\n${f.calledBy.map((c) => `  ${c.name}  ${c.file}:${c.line}`).join('\n')}`);
     if (f.pitfalls.length) console.log(`\nPitfalls\n${f.pitfalls.map((p) => `  [${p.severity}] L${p.line} ${p.title}. ${p.fix}`).join('\n')}`);

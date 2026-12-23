@@ -2,71 +2,196 @@
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
   "description": "Point at code and read what it means: plain English, for a 10-year-old, or as a diagram. With pitfalls, tests and edge cases.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "vscode": "^1.101.0", "node": ">=20.3" },
-  "categories": ["AI", "Education", "Other"],
+  "engines": {
+    "vscode": "^1.101.0",
+    "node": ">=20.3"
+  },
+  "categories": [
+    "AI",
+    "Education",
+    "Other"
+  ],
   "icon": "media/icon.png",
   "main": "./dist/extension.cjs",
-  "bin": { "loupe": "dist/loupe.cjs" },
+  "bin": {
+    "loupe": "dist/loupe.cjs"
+  },
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test test/*.test.mjs",
     "package": "npm run build && vsce package --no-dependencies --skip-license -o loupe.vsix"
   },
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
-      { "command": "loupe.toggle", "title": "Turn the magnifying glass on or off", "category": "Loupe", "icon": "$(search)" },
-      { "command": "loupe.explain", "title": "Explain this code", "category": "Loupe" },
-      { "command": "loupe.explainAs", "title": "Explain as… (simple, 10-year-old, diagram, all)", "category": "Loupe" },
-      { "command": "loupe.explainFile", "title": "Explain this whole file", "category": "Loupe" },
-      { "command": "loupe.overview", "title": "Explain the whole project", "category": "Loupe", "icon": "$(project)" },
-      { "command": "loupe.reviewChanges", "title": "Show what changed, riskiest first", "category": "Loupe", "icon": "$(refresh)" },
-      { "command": "loupe.compare", "title": "Compare with a branch", "category": "Loupe", "icon": "$(git-compare)" },
-      { "command": "loupe.chooseAi", "title": "Choose an AI", "category": "Loupe" },
-      { "command": "loupe.openChange", "title": "Open a change", "category": "Loupe" },
-      { "command": "loupe.copyHover", "title": "Copy the popup", "category": "Loupe" }
+      {
+        "command": "loupe.toggle",
+        "title": "Turn the magnifying glass on or off",
+        "category": "Loupe",
+        "icon": "$(search)"
+      },
+      {
+        "command": "loupe.explain",
+        "title": "Explain this code",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.explainAs",
+        "title": "Explain as… (simple, 10-year-old, diagram, all)",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.explainFile",
+        "title": "Explain this whole file",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.overview",
+        "title": "Explain the whole project",
+        "category": "Loupe",
+        "icon": "$(project)"
+      },
+      {
+        "command": "loupe.reviewChanges",
+        "title": "Show what changed, riskiest first",
+        "category": "Loupe",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "loupe.compare",
+        "title": "Compare with a branch",
+        "category": "Loupe",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "loupe.chooseAi",
+        "title": "Choose an AI",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.openChange",
+        "title": "Open a change",
+        "category": "Loupe"
+      },
+      {
+        "command": "loupe.copyHover",
+        "title": "Copy the popup",
+        "category": "Loupe"
+      }
     ],
     "keybindings": [
-      { "command": "loupe.explain", "key": "ctrl+alt+e", "mac": "cmd+alt+e", "when": "editorTextFocus" },
-      { "command": "loupe.toggle", "key": "ctrl+alt+l", "mac": "cmd+alt+l" }
+      {
+        "command": "loupe.explain",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "loupe.toggle",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l"
+      }
     ],
     "menus": {
       "editor/context": [
-        { "command": "loupe.explain", "group": "1_loupe@1" },
-        { "command": "loupe.explainAs", "group": "1_loupe@2" }
+        {
+          "command": "loupe.explain",
+          "group": "1_loupe@1"
+        },
+        {
+          "command": "loupe.explainAs",
+          "group": "1_loupe@2"
+        }
       ],
       "view/title": [
-        { "command": "loupe.reviewChanges", "when": "view == loupe.review", "group": "navigation@1" },
-        { "command": "loupe.compare", "when": "view == loupe.review", "group": "navigation@2" },
-        { "command": "loupe.overview", "when": "view == loupe.review", "group": "navigation@3" }
+        {
+          "command": "loupe.reviewChanges",
+          "when": "view == loupe.review",
+          "group": "navigation@1"
+        },
+        {
+          "command": "loupe.compare",
+          "when": "view == loupe.review",
+          "group": "navigation@2"
+        },
+        {
+          "command": "loupe.overview",
+          "when": "view == loupe.review",
+          "group": "navigation@3"
+        }
       ],
       "commandPalette": [
-        { "command": "loupe.openChange", "when": "false" },
-        { "command": "loupe.copyHover", "when": "false" }
+        {
+          "command": "loupe.openChange",
+          "when": "false"
+        },
+        {
+          "command": "loupe.copyHover",
+          "when": "false"
+        }
       ]
     },
-    "viewsContainers": { "activitybar": [{ "id": "loupe", "title": "Loupe", "icon": "media/bar.svg" }] },
-    "views": { "loupe": [{ "id": "loupe.review", "name": "What to review first" }] },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "loupe",
+          "title": "Loupe",
+          "icon": "media/bar.svg"
+        }
+      ]
+    },
+    "views": {
+      "loupe": [
+        {
+          "id": "loupe.review",
+          "name": "What to review first"
+        }
+      ]
+    },
     "viewsWelcome": [
-      { "view": "loupe.review", "contents": "See the code that changed, riskiest first.\n[Show what changed](command:loupe.reviewChanges)\n[Compare with a branch](command:loupe.compare)\nNew to this project?\n[Explain the whole project](command:loupe.overview)" }
+      {
+        "view": "loupe.review",
+        "contents": "See the code that changed, riskiest first.\n[Show what changed](command:loupe.reviewChanges)\n[Compare with a branch](command:loupe.compare)\nNew to this project?\n[Explain the whole project](command:loupe.overview)"
+      }
     ],
     "configuration": {
       "title": "Loupe",
       "properties": {
-        "loupe.startOn": { "type": "boolean", "default": true, "description": "Turn the magnifying glass on when the editor opens." },
-        "loupe.popup": { "type": "boolean", "default": true, "description": "Also show the finished explanation in a popup over the code you selected." },
-        "loupe.delay": { "type": "number", "default": 600, "minimum": 200, "description": "How long to wait after you select code before explaining it, in milliseconds." }
+        "loupe.startOn": {
+          "type": "boolean",
+          "default": true,
+          "description": "Turn the magnifying glass on when the editor opens."
+        },
+        "loupe.popup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also show the finished explanation in a popup over the code you selected."
+        },
+        "loupe.delay": {
+          "type": "number",
+          "default": 600,
+          "minimum": 200,
+          "description": "How long to wait after you select code before explaining it, in milliseconds."
+        }
       }
     },
-    "mcpServerDefinitionProviders": [{ "id": "loupe", "label": "Loupe" }]
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "loupe",
+        "label": "Loupe"
+      }
+    ]
   },
   "devDependencies": {
     "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@lumis-sh/wasm-swift": "^0.26.7",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "@vscode/vsce": "4.1.1",
@@ -74,6 +199,7 @@
     "highlight.js": "11.13.0",
     "mermaid": "13.0.0",
     "playwright-core": "1.66.1",
+    "tree-sitter-wasm": "^2.0.5",
     "zod": "4.6.7"
   }
 }

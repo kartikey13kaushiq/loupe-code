@@ -2,8 +2,9 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { Workspace } from './workspace.mjs';
-import { langOf, labelOf, LANGS, isTestFile } from './langs.mjs';
-import { withTree, walk, line, endLine, field, oneLine } from './parser.mjs';
+import { langOf, labelOf, extOf, isPage, cfgOf, isTestFile } from './langs.mjs';
+import { declares } from './extract.mjs';
+import { withTree, readLoose, walk, line, endLine, field, oneLine } from './parser.mjs';
 import { describe, describeRange, statementAt } from './plain.mjs';
 import { buildFlow, buildFlowFromStatements, flowToMermaid, fitToMermaid } from './flow.mjs';
 import { findPitfalls, edgeCases } from './rules.mjs';
@@ -31,7 +32,7 @@ export class Engine {
     const text = this.ws.read(rel);
     const hit = this.pits.get(rel);
     if (hit?.text === text && hit.links === this.ws.byId) return hit.list;
-    const list = await withTree(lang, text, (root) => findPitfalls(root, text, lang, { ws: this.ws, file: rel, isTest: isTestFile(rel) }));
+    const list = await withTree(lang, text, (root) => findPitfalls(root, text, lang, { ws: this.ws, file: rel, isTest: isTestFile(rel) }), rel);
     this.pits.set(rel, { text, links: this.ws.byId, list });
     return list;
   }
@@ -40,6 +41,7 @@ export class Engine {
   async facts(p, start = 1, end = start) {
     const file = await this.#fresh(p);
     const { ws } = this;
+    if (langOf(file)) await ws.include(file);
     const text = ws.read(file);
     const lines = text.split('\n');
     start = Math.floor(Number(start)) || 1; end = Math.floor(Number(end)) || start;
@@ -52,39 +54,51 @@ export class Engine {
     const lang = langOf(file);
     const base = { file, lang, language: labelOf(file), start, end, total: lines.length, code: lines.slice(start - 1, end).join('\n'), isTestFile: isTestFile(file) };
     const scope = start === end ? 'line' : 'block';
-    const empty = { ...base, scope, symbol: null, plain: null, calledBy: [], calls: [], outside: [], needs: [], changes: [], tests: [], pitfalls: [], edgeCases: [], diagrams: {}, flow: null, parsed: false };
-    if (!lang || ws.files.get(file)?.error) return empty;
+    const empty = { ...base, scope, symbol: null, plain: null, calledBy: [], calls: [], maybe: [], maybeTotal: 0, outside: [], needs: [], changes: [], tests: [], pitfalls: [], edgeCases: [], diagrams: {}, flow: null, parsed: false };
+    if (!lang || !ws.files.has(file) || ws.files.get(file).error) return { ...empty, plain: start === end ? plainText(lines[start - 1], extOf(file)) : null };
 
     const inside = ws.symbolAt(file, start, end);
     const picked = ws.symbolsIn(file).filter((s) => s.start >= start && s.end <= end && s.kind !== 'test');
     // The whole function (or its first line) selected means "explain this function".
     const headOf = ws.symbolsIn(file).find((s) => start === end && s.end > s.start && s.kind !== 'test' && this.#headLine(s, lines) === start);
-    const symbol = headOf ?? (picked.length === 1 && picked[0].start <= start + 2 ? picked[0] : null) ?? inside ?? null;
-    const isWhole = !!symbol && (symbol === headOf || (symbol.start >= start && symbol.end <= end));
+    // From `def` to the end (without its decorator), or every overload of one function, also means that function.
+    const nearly = start < end && ws.symbolsIn(file).filter((s) => s.kind !== 'test' && s.end <= end && s.end >= end - 1 && s.start < start && this.#headLine(s, lines) === start)[0];
+    const same = picked.length > 1 && picked.every((s) => s.name === picked[0].name) ? picked.at(-1) : null;
+    const symbol = headOf ?? (nearly || null) ?? same ?? (picked.length === 1 && picked[0].start <= start + 2 ? picked[0] : null) ?? inside ?? null;
+    const isWhole = !!symbol && (symbol === headOf || symbol === nearly || symbol === same || (symbol.start >= start && symbol.end <= end));
     const pitAll = await this.pitfalls(file);
 
-    const tree = await withTree(lang, text, (root) => {
+    // In a file the grammar cannot read as a whole, it can usually still read this one function by itself.
+    let alone = null;
+    if ((symbol?.loose || lang === 'cpp' && symbol && lines.slice(symbol.start, symbol.end).some((l) => /^\s*#\s*(else|elif)\b/.test(l))) && symbol.end - symbol.start < 1500) { const cut = '\n'.repeat(symbol.start - 1) + lines.slice(symbol.start - 1, symbol.end).join('\n') + '\n'; if (await withTree(lang, cut, (root) => !root.hasError && !!findNode(root, symbol, lang), `${file}#${symbol.start}`)) alone = cut; }
+    const looseView = alone ? (use) => withTree(lang, alone, use, `${file}#${symbol.start}`) : symbol?.loose ? (use) => use(readLoose(text, file)) : (use) => withTree(lang, text, use, file);
+    const tree = await looseView((root) => {
       const fn = symbol && symbol.kind !== 'class' ? findNode(root, symbol, lang) : null;
       const stmt = start === end ? statementAt(root, start - 1, lang) : null;
-      let plain = lines[start - 1]?.trim() === '' && start === end ? 'An empty line. It only separates groups of code.' : /^[\s})\];,]+$/.test(base.code) ? 'Closes the block above.' : null;
+      let plain = lines[start - 1]?.trim() === '' && start === end ? 'An empty line. It only separates groups of code.' : /^(\s*(end|fi|done|esac|od|end\s*if|end\s*while|end\s*for|endfunction|end-\w+)\b)?[\s})\];,.:|]*$/i.test(base.code) ? 'Closes the block above.' : null;
+      if (!plain && start === end) { let n = root.descendantForPosition({ row: start - 1, column: lines[start - 1].search(/\S/) }); for (; n && !plain; n = n.parent) { if (/comment/.test(n.type)) plain = line(n) < start ? 'Part of a comment: a note for people, it does not run.' : 'A comment: a note for people, it does not run.'; else if (line(n) < start && /^(string|heredoc_body|heredoc_content|template_string|string_literal)$/.test(n.type)) plain = `Part of a longer text that starts on line ${line(n)}.`; else if (line(n) < start && n.namedChildCount > 1) break; } }
+      if (!plain) plain = setupLine(lines[start - 1], `${lang}`, text);
       if (!plain && isWhole && symbol.doc) plain = oneLine(symbol.doc.split(/\n\s*\n|\n\s*@|\n\s*:param/)[0], 220);
       if (!plain && start === end) plain = describe(stmt, lang);
       if (!plain && stmt) {
         // A line in the middle of something longer: say what the longer thing is.
         for (let n = stmt.parent; n?.parent && !plain; n = n.parent) {
-          if (LANGS[lang].functions.has(n.type) || LANGS[lang].classes.has(n.type)) break;
+          if (cfgOf(lang).functions.has(n.type) || cfgOf(lang).classes.has(n.type)) break;
           const whole = line(n) < start ? describe(n, lang) : null;
           if (whole) plain = `Part of what starts on line ${line(n)}. ${whole}`;
         }
       }
       if (!plain) plain = describeRange(root, start, end, lang);
+      if (!plain && start === end) plain = declared(lines[start - 1]) ?? (symbol ? null : plainText(lines[start - 1], extOf(file)));
       if (!plain && symbol) plain = `Part of ${'`' + symbol.name + '`'}, which starts on line ${symbol.start}.`;
       if (!plain && symbol?.kind === 'class') plain = `Part of ${'`' + symbol.name + '`'}.`;
-      let flow = fn ? buildFlow(fn, lang) : null;
-      if (!flow && !symbol) { const st = topStatements(root, start, end); if (st.length) flow = buildFlowFromStatements(st, lang, 'start'); }
+      if (plain && isWhole && symbol?.params.length && /that takes no inputs/.test(plain)) plain = plain.replace('takes no inputs', `takes ${symbol.params.slice(0, 6).map((p) => '`' + p.name.replace(/^[$@%]/, '') + '`').join(', ').replace(/, ([^,]*)$/, ' and $1')}`);
+      let flow = fn && !root.jumps ? buildFlow(fn, lang) : null;
+      if (!flow && !symbol && !root.jumps) { const st = topStatements(root, start, end); if (st.length) flow = buildFlowFromStatements(st, lang, 'start'); }
       const body = fn?.parent?.type === 'decorated_definition' ? fn.parent : fn;
       return { plain, flow, ...dataFlow(body ?? root, start, end, isWhole) };
     });
+    if (isPage(file) && (!tree.plain || !symbol)) tree.plain = plainText(lines[start - 1], extOf(file)) ?? tree.plain;
 
     const inSel = (l) => l >= start && l <= end;
     const ref = (id) => { const s = ws.byId.get(id); return s && { id, name: s.container && s.container !== s.name ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start, signature: s.signature }; };
@@ -93,11 +107,15 @@ export class Engine {
     const calls = new Map(), outside = new Set();
     for (const c of selCalls) {
       if (c.to) for (const id of c.to.slice(0, 1)) {
-        const impl = ws.implementationsOf(id);
-        for (const t of impl.length ? impl.slice(0, 3).map((s) => s.id) : [id]) if (t !== symbol?.id && !calls.has(t)) calls.set(t, { ...ref(t), at: c.line, sure: c.sure });
+        if (c.how === 'type') continue;
+        const target = ws.byId.get(id), abstract = target && ((target.start === target.end && !/=>|\{|=\s*\S/.test((ws.read(target.file).split('\n')[target.start - 1] ?? '').replace(/^[^(]*\((?:[^()]|\([^()]*\))*\)/, ''))) || ws.classes.get(target.container)?.some((k) => k.isInterface));
+        const impl = abstract ? ws.implementationsOf(id).filter((s) => base.isTestFile || !isTestFile(s.file)) : [];
+        for (const t of impl.length ? impl.slice(0, 3).map((s) => s.id) : [id]) if (t !== symbol?.id && !calls.has(t)) calls.set(t, { ...ref(t), at: c.line, sure: c.sure, how: c.how ?? null });
       } else outside.add(c.recv && /^[\w.]{1,30}$/.test(c.recv) ? `${c.recv}.${c.name}` : c.name);
     }
-    const calledBy = symbol ? ws.callersOf(symbol.id).map((c) => { const from = c.from && ws.byId.get(c.from); return { name: from ? (from.container ? `${from.container}.${from.name}` : from.name) : 'top of the file', file: c.file, line: c.line, sure: c.sure, isTest: isTestFile(c.file), via: c.via ?? null }; }) : [];
+    const calledBy = symbol ? ws.callersOf(symbol.id).map((c) => { const from = c.from && ws.byId.get(c.from); return { name: from ? (from.container ? `${from.container}.${from.name}` : from.name) : 'top of the file', file: c.file, line: c.line, sure: c.sure, isTest: isTestFile(c.file) || !!from?.isTest || !!from?.inTest, via: c.via ?? null, how: c.how ?? null }; }) : [];
+    const maybe = symbol && !base.isTestFile ? ws.maybeCallers(symbol.id).filter((c) => !isTestFile(c.file)).map((c) => ({ name: ws.byId.get(c.from)?.name ?? 'top of the file', file: c.file, line: c.line })) : [];
+    const testsMaybe = symbol && !base.isTestFile ? ws.maybeCallers(symbol.id).filter((c) => isTestFile(c.file)).length : 0;
     const tests = symbol && !base.isTestFile ? ws.testsFor(symbol.id) : [];
     const appCallers = calledBy.filter((c) => !c.isTest);
     const range = isWhole ? [symbol.start, symbol.end] : [start, end];
@@ -111,7 +129,7 @@ export class Engine {
       ...base, parsed: true, scope: isWhole ? 'whole' : scope,
       symbol: symbol && { id: symbol.id, name: fitName, kind: symbol.kind, start: symbol.start, end: symbol.end, signature: symbol.signature, doc: symbol.doc, tags: symbol.tags, params: symbol.params, returns: symbol.returns, isTest: symbol.isTest },
       plain: tree.plain, needs: tree.needs, changes: tree.changes,
-      calledBy: appCallers.slice(0, 25), calledByTotal: appCallers.length,
+      calledBy: appCallers.slice(0, 25), calledByTotal: appCallers.length, testsMaybe, maybe: maybe.slice(0, 15), maybeTotal: maybe.length,
       calls: callees.slice(0, 25), outside: [...outside].slice(0, 15),
       tests: tests.slice(0, 20), testsTotal: tests.length,
       pitfalls: pits, edgeCases: symbol && symbol.kind !== 'class' && !symbol.isTest && !base.isTestFile ? edgeCases(symbol, symCode) : [],
@@ -217,8 +235,59 @@ async function ask(provider, system, user, { onText, signal, fresh }) {
 
 const uniq = (list) => { const seen = new Set(); return list.filter((c) => { const k = c.name + c.file; return seen.has(k) ? false : seen.add(k); }); };
 
+/** Lines that only announce something, the same way in many languages. */
+function declared(l) {
+  const t = l.trim(), q = (s) => '`' + oneLine(s, 60).replace(/`/g, "'") + '`';
+  let m;
+  if ((m = /^(?:package|namespace|unit|mod|module|program|library)\s+([\w.:\\/-]+)/i.exec(t))) return `Names the group this code belongs to: ${q(m[1])}.`;
+  if (/^(export|exports|-export|module\.exports)\b/.test(t)) return `Makes these available to other files: ${q(t.replace(/^-?\w+\s*/, ''))}.`;
+  if ((m = /^(?:pub(?:\([^)]*\))?\s+|public\s+|internal\s+|export\s+)*(?:type|typealias|typedef|newtype)\s+([\w.]+)/.exec(t))) return `Gives a kind of data the name ${q(m[1])}.`;
+  if ((m = /^#\s*define\s+(\w+)/.exec(t))) return `Defines ${q(m[1])}, a shorthand replaced before the code is built.`;
+  if (/^#\s*(if|ifdef|ifndef|elif|else|endif|pragma|undef|region|endregion)\b/.test(t)) return 'An instruction for the build, not a step that runs.';
+  if (/^<\?php\b/.test(t)) return 'Marks the start of PHP code.';
+  if (/^(val|abstract|extern|declare)\s+[\w']+\s*[:(]/.test(t)) return `Announces ${q(t)} without giving its content here.`;
+  if ((m = /^(?:\d+|0\d)\s+([\w:-]+)\s*(?:PIC|\.|OCCURS|REDEFINES|VALUE)/i.exec(t))) return `Describes a piece of stored data called ${q(m[1])}.`; // COBOL
+  return null;
+}
+
+/** Build and setup files: each line is an instruction to a tool, so say what it asks the tool to do. */
+function setupLine(l, lang, text) {
+  const t = l.trim(), q = (s) => '`' + oneLine(s ?? '', 60).replace(/`/g, "'") + '`';
+  let m;
+  if (!t || /^#/.test(t)) return null;
+  if (/dockerfile/.test(lang) && (m = /^([A-Z]+)\s+(.*)$/.exec(t))) {
+    const [, w, r] = m;
+    return { FROM: `Starts from the ready-made image ${q(r)}. Everything below is added on top of it.`, RUN: `Runs ${q(r)} while the image is being built.`, COPY: `Copies files into the image: ${q(r)}.`, ADD: `Copies files into the image: ${q(r)}.`, WORKDIR: `Works in the folder ${q(r)} from here on.`, ENV: `Sets ${q(r.split(/[= ]/)[0])} for the build and for every container started from the image.`, ARG: `Takes ${q(r.split('=')[0])} as an input when the image is built.`, EXPOSE: `Says the program listens on port ${q(r)}. It does not open the port by itself.`, CMD: `What runs when a container starts, unless something else is asked for: ${q(r)}.`, ENTRYPOINT: `What always runs when a container starts: ${q(r)}.`, USER: `Runs everything after this as the user ${q(r)}.`, VOLUME: `Keeps ${q(r)} outside the container so it is not lost.`, HEALTHCHECK: `How to check that the container still works: ${q(r)}.`, LABEL: `A note attached to the image: ${q(r)}.` }[w] ?? null;
+  }
+  if (/makefile/.test(lang)) {
+    if (/^\t/.test(l)) return `Runs ${q(t.replace(/^[@-]+/, ''))}${/^@/.test(t) ? ' without printing the command' : ''}.`;
+    if ((m = /^\.PHONY\s*:\s*(.*)/.exec(t))) return `These are names of jobs, not files: ${q(m[1])}.`;
+    if ((m = /^([^:=#]+?)\s*::?(?!=)\s*(.*)$/.exec(t))) return m[2] ? `The job ${q(m[1])}. It needs ${q(m[2])} first.` : `The job ${q(m[1])}. The indented lines below are what it runs.`;
+    if ((m = /^(\w+)\s*([:?+]?=)\s*(.*)$/.exec(t))) return m[2] === '?=' ? `Sets ${q(m[1])} to ${q(m[3])} if it has no value yet.` : m[2] === '+=' ? `Adds ${q(m[3])} to ${q(m[1])}.` : `Sets ${q(m[1])} to ${q(m[3])}.`;
+  }
+  if (/tf|hcl|terraform/.test(lang) && (m = /^(resource|data|module|variable|output|provider|locals|terraform)\b\s*(?:"([^"]*)")?\s*(?:"([^"]*)")?\s*\{/.exec(t))) return { resource: `Asks for a ${q(m[2])} to exist, called ${q(m[3])} in this code.`, data: `Looks up an existing ${q(m[2])}, called ${q(m[3])} in this code.`, module: `Uses a ready-made group of resources, called ${q(m[2])} here.`, variable: `An input called ${q(m[2])} that can be set from outside.`, output: `Shows ${q(m[2])} as a result afterwards.`, provider: `Settings for talking to ${q(m[2])}.`, locals: 'Names for values used in this folder.', terraform: 'Settings for Terraform itself.' }[m[1]];
+  return null;
+}
+
+/** Settings, markup and data files: one plain sentence per line, from its shape. */
+function plainText(l, ext) {
+  const t = l.trim(), q = (s) => '`' + oneLine(s, 60).replace(/`/g, "'") + '`';
+  if (!t) return 'An empty line. It only separates groups.';
+  let m;
+  if (/^(#(?!!|[\w-]+\s*[{,.:])|\/\/|\/\*|<!--|;)/.test(t) && !/^(md|mdx)$/.test(ext)) return 'A comment: a note for people, it does nothing.';
+  if (/^(md|mdx|rst|adoc|txt)$/.test(ext)) return (m = /^(#+)\s+(.*)/.exec(t)) ? `A heading: "${oneLine(m[2], 60)}".` : /^[-*]\s/.test(t) ? 'A list item.' : 'A line of written text.';
+  if (/^[\])},;]+$/.test(t)) return 'Closes the group above.';
+  if ((m = /^<\/\s*([\w:.-]+)/.exec(t))) return `Closes the ${q('<' + m[1] + '>')} element.`;
+  if ((m = /^<([\w:.-]+)((?:\s+[^>]*)?)/.exec(t))) { const a = [...m[2].matchAll(/([@:\w.-]+)\s*=/g)].map((x) => q(x[1])); const txt = />([^<>]+)</.exec(t)?.[1].trim(); return `Adds a ${q('<' + m[1] + '>')} element${a.length ? ` with ${a.slice(0, 4).join(', ')} set` : ''}${txt ? `, showing "${oneLine(txt, 50)}"` : ''}.`; }
+  if (/^(css|scss|sass|less)$/.test(ext)) { if ((m = /^([^{]+)\{/.exec(t))) return m[1].trim().startsWith('@') ? `Applies the rules inside only in this case: ${q(m[1].trim())}.` : `Styles everything that matches ${q(m[1].trim())}.`; if ((m = /^([$@\w-]+)\s*:\s*(.+?);?$/.exec(t))) return `Sets ${q(m[1])} to ${q(m[2])}.`; }
+  if ((m = /^\[+([^\]]+)\]+$/.exec(t))) return `Starts the section ${q(m[1])}.`;
+  if ((m = /^-?\s*["']?([\w .$/@:*-]+?)["']?\s*[:=]\s*(.*?),?$/.exec(t))) return /^[[{]?$|^[|>]-?$/.test(m[2]) ? `Starts the group ${q(m[1])}.` : `Sets ${q(m[1])} to ${q(m[2])}.`;
+  if (/^-\s/.test(t)) return `A list item: ${q(t.slice(2))}.`;
+  return 'Text or a setting. There is nothing here that runs by itself, as far as Loupe can tell.';
+}
+
 function findNode(root, sym, lang) {
-  const cfg = LANGS[lang];
+  const cfg = cfgOf(lang);
   let hit = null;
   const visit = (n) => {
     if (hit || endLine(n) < sym.start || line(n) > sym.end) return;
@@ -240,11 +309,11 @@ function dataFlow(scope, start, end, isWhole) {
   if (isWhole) return { needs: [], changes: [] };
   const defs = new Map(), used = new Map(), later = new Map(), set = new Map();
   walk(scope, (n) => {
-    if (!/^(identifier|shorthand_property_identifier|variable_name|simple_identifier)$/.test(n.type)) return;
+    if (!/^(identifier|shorthand_property_identifier|shorthand_property_identifier_pattern|variable_name|simple_identifier)$/.test(n.type)) return;
     const p = n.parent, l = line(n), name = n.text;
     const isMember = /^(property|attribute|field)$/.test(['property', 'attribute', 'field'].find((f) => field(p, f)?.id === n.id) ?? '') || (/method_invocation/.test(p.type) && field(p, 'name')?.id === n.id) || /keyword_argument/.test(p.type) && field(p, 'name')?.id === n.id;
     if (isMember) return;
-    const target = (/declarator|parameter|enhanced_for|resource|variable_declaration|let_declaration/.test(p.type) && (field(p, 'name') ?? field(p, 'pattern') ?? p.namedChildren[0])?.id === n.id) || (/^(assignment|assignment_expression|augmented_assignment|for_statement|for_in_statement|for_in_clause|named_expression)$/.test(p.type) && (field(p, 'left') ?? field(p, 'name'))?.id === n.id) || /^(parameters|formal_parameters|pattern_list|array_pattern|object_pattern|as_pattern_target|tuple_pattern)$/.test(p.type) || n.type === 'shorthand_property_identifier_pattern';
+    const target = declares(n, p) || n.type === 'shorthand_property_identifier_pattern';
     if (l < start) { if (target) defs.set(name, l); } else if (l <= end) { if (target) set.set(name, l); if (!target || /augmented/.test(p.type)) { if (!used.has(name)) used.set(name, l); } } else if (!target && !later.has(name)) later.set(name, l);
   });
   return {

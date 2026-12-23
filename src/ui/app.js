@@ -1,11 +1,7 @@
-import hljs from 'highlight.js/lib/common';
-import dos from 'highlight.js/lib/languages/dos';
-import powershell from 'highlight.js/lib/languages/powershell';
-import groovy from 'highlight.js/lib/languages/groovy';
+import hljs from 'highlight.js';
 import { createView } from './view.js';
 import { renderOverview } from './overview.js';
 import { esc, renderMd } from './md.js';
-hljs.registerLanguage('dos', dos); hljs.registerLanguage('powershell', powershell); hljs.registerLanguage('groovy', groovy);
 
 const $ = (q) => document.querySelector(q);
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -269,7 +265,7 @@ async function loadReview(base) {
     out.className = '';
     out.innerHTML = (r.items.length ? `<p class="msg">${base ? `Changed since ${esc(base)}` : 'Not committed yet'}. Riskiest first. Tick what you have read.</p>` : `<p class="msg">${r.other.length ? 'No functions changed.' : base ? 'Nothing is different from that branch.' : 'Everything is committed. Type a branch above, such as main, to compare.'}</p>`)
       + r.items.map((i, n) => `<div class="change ${store.get(k(i)) ? 'done' : ''}"><input type="checkbox" data-n="${n}" aria-label="Mark ${esc(i.name)} as read" ${store.get(k(i)) ? 'checked' : ''}><button data-n="${n}"><b>${esc(i.name)}</b><small>${i.level === 'low' ? '' : `<span class="lv ${i.level}">${i.level === 'high' ? 'High risk' : 'Medium risk'}</span>, `}${esc(i.reasons.join(', ') || 'small change')}</small><small>${esc(i.file)}</small></button></div>`).join('')
-      + (r.other.length ? `<p class="msg">Other changed files</p>${r.other.map((o) => `<div class="change"><button data-o="${esc(o.file)}"><small>${esc(o.file)}</small></button></div>`).join('')}` : '');
+      + (r.other.length ? `<p class="msg">Other changed files</p>${r.other.map((o) => `<div class="change"><button ${o.deleted ? 'disabled' : `data-o="${esc(o.file)}"`}><small>${esc(o.file)}${o.deleted ? ' (deleted)' : ''}</small></button></div>`).join('')}` : '');
     out.onclick = (e) => {
       const t = e.target.closest('[data-n],[data-o]'); if (!t) return;
       if (t.dataset.o) return go(t.dataset.o);
@@ -292,7 +288,10 @@ async function openFolder() {
   $('#recent').onclick = (e) => { const p = e.target.dataset.p; if (p) { $('#path').value = p; $('#do-open').click(); } };
   dialog('#d-open', async () => { if (!$('#path').value.trim()) throw new Error('Paste a folder path first.'); await api('open', { path: $('#path').value }); await loadProject(); });
 }
-function openPaste() { dialog('#d-paste', async () => { const r = await api('paste', { text: $('#paste-text').value, language: $('#paste-lang').value }); if (!S.root) S.name = 'Pasted code'; S.cur = null; paneMode(false); await openFile(r.file); $('#where').innerHTML = `<b>Pasted code</b>, ${S.lines.length} lines`; pick(1, S.lines.length); }); }
+async function openPaste() {
+  const list = $('#paste-lang');
+  if (list.options.length < 2) for (const [id, label] of (await api('languages')).list) list.add(new Option(label, id));
+  dialog('#d-paste', async () => { const r = await api('paste', { text: $('#paste-text').value, language: $('#paste-lang').value }); if (!S.root) S.name = 'Pasted code'; S.cur = null; paneMode(false); await openFile(r.file); $('#where').innerHTML = `<b>Pasted code</b>, ${S.lines.length} lines`; pick(1, S.lines.length); }); }
 $('#folder').onclick = openFolder; $('#b-paste').onclick = openPaste; $('#b-ai').onclick = () => openAi();
 async function refreshAi(d) { d ??= await api('ai'); $('#b-ai').textContent = d.current ? `AI: ${d.current.label}` : 'Choose an AI'; return d; }
 async function openAi() {

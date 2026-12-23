@@ -64,12 +64,19 @@ Install.bat sets up Claude Code. In VS Code, Copilot sees Loupe once the extensi
 ```
 node dist/loupe.cjs explain src/app.py:10-40 --mode kid
 node dist/loupe.cjs review main
+node dist/loupe.cjs explain src/app.py:10-40 --json   # just the facts, no AI
 ```
 
 ## What it can and cannot tell
 
-- Full support: Java, Python, JavaScript, TypeScript, React, Go, C#, PHP, Rust, Ruby, C and C++. Other text files (SQL, HTML, Kotlin and so on) get AI explanations only.
-- Callers are found by reading the code, not running it. Calls made through reflection, string names or framework magic can be missed. Uncertain links say "likely".
+- **Any language works.** Loupe turns every language into one common shape, and all its answers come from that.
+  - 12 languages have a hand-tuned profile: Java, Python, JavaScript, TypeScript, React, Go, C#, PHP, Rust, Ruby, C and C++.
+  - About 30 more use a real grammar: Kotlin, Swift, Scala, Dart, Groovy, Elixir, Erlang, Haskell, OCaml, Lua, R, Julia, Perl, Shell, PowerShell, Objective-C, Solidity, Zig, Nim, D, Ada, MATLAB, GDScript, Gleam, Elm, ReScript, GLSL, and the Lisp family (Clojure, Common Lisp, Scheme, Racket, Emacs Lisp).
+  - Everything else is read by the universal reader, which relies on what languages share: words like `function` and `if`, brackets, `end` markers and indentation. That covers COBOL, Pascal, Fortran, F#, Visual Basic, PL/SQL, Tcl, Terraform, Vim script, assembly, and languages nobody has heard of.
+  - Vue, Svelte, Astro and HTML pages: the script inside is read, and names used in the page count as uses.
+  - Settings and data files (JSON, YAML, CSS and so on) get a sentence per line.
+- If a grammar trips over unusual syntax, the universal reader fills the hole.
+- Callers are found by reading the code, not running it. Calls made through reflection, string names or framework magic can be missed. Uncertain links say "likely". When other places call something with the same name and Loupe cannot tell which one is meant, it says so and lists them.
 - "No test found" means no test calls the code, directly or through up to two other functions. It is not a coverage report.
 - Notes marked "confirmed by a check" come from fixed rules. Notes marked "the AI's view" can be wrong. Line numbers that do not exist are crossed out.
 
@@ -83,11 +90,11 @@ npm run package   # builds dist/ and loupe.vsix
 
 | Folder | What is in it |
 | --- | --- |
-| `src/core` | The engine. `extract.mjs` reads files, `workspace.mjs` links callers and tests, `flow.mjs` draws, `rules.mjs` finds pitfalls, `prompt.mjs` talks to the AI |
+| `src/core` | The engine. `adapt.mjs`, `lisp.mjs` and `universal.mjs` turn any language into the common tree in `neutral.mjs`, `extract.mjs` reads it, `workspace.mjs` links callers and tests, `flow.mjs` draws, `rules.mjs` finds pitfalls, `prompt.mjs` talks to the AI |
 | `src/ui` | The explanation card, shared by the app and VS Code |
 | `src/vscode` | The VS Code extension |
 | `src/server.mjs`, `src/mcp.mjs`, `src/cli.mjs` | The app, the MCP server and the commands |
 
-To add a check, edit `rules.mjs`. To add a language, add one entry to `langs.mjs`.
+To add a check, edit `rules.mjs`. To add a grammar, add one line to `langs.mjs` and, if its names are unusual, one to `adapt.mjs`. A language without a grammar needs nothing.
 
 Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license.

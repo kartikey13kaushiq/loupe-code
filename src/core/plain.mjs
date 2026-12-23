@@ -1,11 +1,11 @@
 // Says what a statement does in plain English, straight from the syntax tree. No AI involved.
-import { LANGS } from './langs.mjs';
-import { field, line, endLine, oneLine, walk } from './parser.mjs';
+import { cfgOf } from './langs.mjs';
+import { field, line, endLine, oneLine, walk, bare } from './parser.mjs';
 import { callee, isNew, funcName, params } from './extract.mjs';
 
 const c = (s, max = 48) => '`' + oneLine(s, max).replace(/`/g, "'") + '`';
 const list = (a) => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
-const cond = (n) => n ? oneLine(n.text.replace(/^\(([^]*)\)$/, '$1'), 60) : '';
+const cond = (n) => n ? oneLine(bare(n.text), 60) : '';
 const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Statement to look at when the cursor is on a line: the outermost node that starts on it. */
@@ -29,10 +29,11 @@ export function statementAt(root, row, langId) {
 
 export function describe(node, langId) {
   if (!node) return null;
-  const cfg = LANGS[langId];
+  const cfg = cfgOf(langId);
   const t = node.type;
   const kid = (i) => node.namedChildren[i];
 
+  if (/^x_/.test(t) && !/^x_(cond|range|type|supers|data)$/.test(t)) { const inner = node.namedChildren.filter((k) => !/comment|^identifier$/.test(k.type)); if (inner.length === 1 || /^x_|assignment|_statement$|^call$/.test(inner[0]?.type ?? '') && line(inner[0]) === line(node)) return describe(inner[0], langId); return null; }
   if (/comment/.test(t)) return 'A comment: a note for people, it does not run.';
   if (/^(export_statement|decorated_definition|await_expression|await|parenthesized_expression)$/.test(t)) {
     const inner = field(node, 'declaration') ?? field(node, 'definition') ?? node.namedChildren.find((k) => !/decorator|comment/.test(k.type));
@@ -65,11 +66,11 @@ export function describe(node, langId) {
   if (/^for_statement$/.test(t)) return `Repeats the lines inside: ${c(node.text.split('\n')[0].replace(/\{\s*$/, ''), 70)}.`;
   if (/^(while_statement|while_expression|while|do_statement|until|loop_expression)$/.test(t)) return `Keeps repeating while ${c(cond(field(node, 'condition')) || 'true', 60)} holds.`;
   if (/^(try_statement|try_with_resources_statement|begin)$/.test(t)) return `Tries something that may fail, and has a plan for when it does${t.includes('resources') ? '. It also closes what it opened automatically' : ''}.`;
-  if (/^(catch_clause|except_clause|rescue)$/.test(t)) return `Runs only if the code above failed${/catch|except/.test(t) && node.text.length ? ` with ${c(node.text.split('\n')[0].replace(/^(catch|except)\s*/, '').replace(/[{:]\s*$/, ''), 50)}` : ''}.`;
+  if (/^(catch_clause|except_clause|rescue)$/.test(t)) { const what = node.text.split('\n')[0].replace(/^\s*(catch|except|rescue)\s*/, '').replace(/[{:]\s*$/, '').trim(); return `Runs only if the code above failed${what ? ` with ${c(what, 50)}` : ', whatever the reason'}.`; }
   if (/^finally_clause/.test(t)) return 'Always runs at the end, whether or not something failed.';
   if (/^(with_statement|using_statement)$/.test(t)) return `Opens ${c(node.text.split('\n')[0].replace(/^(async\s+)?with\s+/, '').replace(/:\s*$/, ''), 70)} and guarantees it is closed afterwards.`;
   if (/^(switch_statement|switch_expression|match_statement|match_expression|expression_switch_statement|case)$/.test(t)) return `Picks one path depending on the value of ${c(cond(field(node, 'value') ?? field(node, 'condition') ?? field(node, 'subject') ?? kid(0)))}.`;
-  if (/switch_case|case_clause|switch_label|switch_block_statement_group/.test(t)) return `Handles the case ${c(node.text.split('\n')[0].replace(/^case\s*/, '').replace(/:.*$/, ''))}.`;
+  if (/switch_case|case_clause|switch_label|switch_block_statement_group/.test(t)) return node.head ? node.head === 'anything else' ? 'Handles everything the cases above did not.' : `Handles the case ${c(node.head)}.` : `Handles the case ${c(node.text.split('\n')[0].replace(/^case\s*/, '').replace(/:.*$/, ''))}.`;
   if (/^return_statement|^return_expression|^return$/.test(t)) {
     if (!kid(0)) return 'Stops here and gives nothing back.';
     const inner = kid(0).type in cfg.calls ? describe(kid(0), langId) : null;
@@ -118,6 +119,7 @@ export function describe(node, langId) {
 function unwrapCall(n, cfg) {
   let awaited = false;
   if (/^await/.test(n.type)) { awaited = true; n = n.namedChildren[0]; }
+  while (n && /^(x_|expression_list$)/.test(n.type) && n.namedChildren.length === 1) n = n.namedChildren[0];
   return n && n.type in cfg.calls && !isNew(n.type) ? { node: n, awaited } : null;
 }
 function callText(n, cfg) {
@@ -131,15 +133,15 @@ function callText(n, cfg) {
 
 /** One line on what a whole block contains, when there is no single statement to describe. */
 export function describeRange(root, start, end, langId) {
-  const cfg = LANGS[langId];
+  const cfg = cfgOf(langId);
   const n = { check: 0, loop: 0, call: new Set(), ret: 0, fail: 0, handles: 0 };
   walk(root, (x) => {
     if (endLine(x) < start || line(x) > end) return false;
     if (line(x) < start) return;
     if (/^(if_statement|if_expression|if|elif_clause|conditional_expression|ternary_expression)$/.test(x.type)) n.check++;
     else if (/^(for_\w*(statement|expression|loop)|for|while\w*|foreach_statement|enhanced_for_statement|do_statement|loop_expression|until)$/.test(x.type)) n.loop++;
-    else if (/^return/.test(x.type)) n.ret++;
-    else if (/^(throw|raise)/.test(x.type)) n.fail++;
+    else if (/^return(_statement|_expression)?$/.test(x.type) && x.namedChildCount) n.ret++;
+    else if (/^(throw|raise)(_statement|_expression)?$/.test(x.type)) n.fail++;
     else if (/^(catch_clause|except_clause|rescue)$/.test(x.type)) n.handles++;
     if (x.type in cfg.calls) { const k = callee(x, cfg); if (k) n.call.add(k.name); }
   });

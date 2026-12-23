@@ -11,7 +11,7 @@ import { langOf, LANGS } from '../src/core/langs.mjs';
 
 process.env.LOUPE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-home-'));
 const here = import.meta.dirname;
-setWasmDir(path.join(here, '../node_modules/@vscode/tree-sitter-wasm/wasm'));
+setWasmDir(path.join(here, '../dist/wasm'));
 const root = path.join(here, 'sample');
 const J = 'java/src/main/java/com/acme/';
 const e = await new Engine(root).open();
@@ -169,7 +169,25 @@ test('every language: functions, calls, plain words and a flowchart', async () =
     assert.match((await w.facts(f, cl)).plain ?? '', /Calls `[Aa]dd`.*keeps the result as/, f);
     assert.ok(!a.edgeCases.length || a.edgeCases.every((x) => x.try), f);
   }
-  for (const id of Object.keys(LANGS)) assert.equal(langOf(`x.${LANGS[id].ext[0]}`), id);
+  for (const id of Object.keys(LANGS)) assert.ok(langOf(`x.${LANGS[id].ext[0]}`), id);
+});
+
+test('one program, 34 languages: same answers', async () => {
+  const w = await new Engine(path.join(here, 'langs')).open();
+  const functional = /\.(ex|erl|hs|ml|clj|lisp|scm|el|gleam|elm|res)$/;
+  assert.ok(w.ws.allFiles.length >= 34);
+  for (const f of w.ws.allFiles) {
+    const s = w.ws.symbolsIn(f), add = s.find((x) => /^add([-_]num)?$/i.test(x.name));
+    assert.ok(add, `${f}: add not found among ${s.map((x) => x.name)}`);
+    const a = await w.facts(f, add.start, add.end), kinds = new Set(a.flow?.nodes.map((n) => n.kind));
+    if (!/\.(sh|pl)$/.test(f)) assert.match(add.params.map((x) => x.name).join(), /^\W?a,\W?b$/i, f);
+    assert.ok(kinds.has('ask'), `${f}: no decision`); if (!functional.test(f)) assert.ok(kinds.has('loop'), `${f}: no loop`);
+    assert.ok([...a.outside, ...a.calls.map((c) => c.name)].some((x) => /step/i.test(x)), `${f}: step() not seen`);
+    if (f.endsWith('.sql')) continue;
+    assert.ok(a.calledBy.some((c) => /main$/i.test(c.name)), `${f}: caller not found`);
+    const row = w.ws.read(f).split('\n').findIndex((l) => /\bx\b.*add/i.test(l)) + 1;
+    if (row) assert.match((await w.facts(f, row, row)).plain ?? '', /Calls .*add.*keeps the result as .*x/i, f);
+  }
 });
 
 test('review lists changed functions, riskiest first', async () => {

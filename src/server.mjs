@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Engine, MODES } from './core/engine.mjs';
 import { getProvider, listProviders, loadConfig, saveConfig } from './core/ai.mjs';
-import { hljsOf, langOf, LANGS } from './core/langs.mjs';
+import { hljsOf, LANGS, extFor, languageList } from './core/langs.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 
@@ -42,12 +42,12 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
       if (!text?.trim()) throw new Error('Paste some code first.');
       if (text.length > 400_000) throw new Error('That is a lot of code. Save it to a folder and open the folder instead.');
       if (!engine) { const dir = path.join(process.env.LOUPE_HOME ?? path.join((await import('node:os')).homedir(), '.loupe'), 'pasted'); fs.mkdirSync(dir, { recursive: true }); engine = new Engine(dir); await engine.open(); }
-      const lang = LANGS[language] ? language : guess(text);
-      const file = `pasted-code.${lang === 'text' ? 'txt' : LANGS[lang].ext[0]}`;
+      const file = `pasted-code.${extFor(language || guess(text))}`;
       for (const f of [...engine.ws.virtual.keys()]) if (f.startsWith('pasted-code.')) engine.ws.clearText(f);
       await engine.ws.setText(file, text);
       return { file };
     },
+    languages: async () => ({ list: languageList() }),
     overview: async () => (await need()).overview(),
     review: async ({ base }) => (await need()).review(base || undefined),
     ai: async ({ refresh }) => { const c = loadConfig(); const list = await listProviders(c, refresh); const cur = await getProvider(c); return { list, choice: c.provider ?? 'auto', current: cur && { id: cur.id, label: cur.label, model: cur.model }, openaiUrl: c.openaiUrl ?? '' }; },
@@ -117,6 +117,7 @@ function readBody(req) {
 
 export function guess(t) {
   const tests = [
+    ['any:cob', /^\s*(IDENTIFICATION|PROCEDURE)\s+DIVISION/im], ['any:sql', /^\s*(create\s+(or\s+replace\s+)?(table|view|function|procedure)|select\s[^;]*\sfrom\s|insert\s+into)/im], ['bash', /^#!.*\b(ba|z)?sh\b/], ['kotlin', /\bfun\s+(\w+\.)?\w+\s*\(|\bval\s+\w+\s*(:|=)/], ['swift', /\bfunc\s+\w+\s*(<[^>]*>)?\([^)]*:\s*[^)]*\)\s*(throws\s*)?(->|\{)|\bguard\s+let\b/], ['scala', /\bdef\s+\w+(\[[^\]]*\])?\([^)]*\)\s*(:\s*[\w[\]]+)?\s*=|\bcase\s+class\b/], ['elixir', /\bdefmodule\s+[A-Z]/], ['haskell', /^\w+\s*::\s*.+->/m], ['clojure', /^\s*\((ns|defn|def)\s/m], ['commonlisp', /^\s*\((defun|defmacro|define)\b/m], ['lua', /\blocal\s+(function\s+)?\w+|\bfunction\s+[\w.:]+\([^)]*\)[^{]*$/m], ['any:pas', /^\s*(procedure|function)\s+\w+.*;\s*$/im], ['powershell', /^\s*function\s+\w+-\w+|\$\w+\s*=.*\|/m],
     ['java', /\b(public|private|protected)\s+(static\s+)?(final\s+)?(class|interface|enum|record|void|[A-Z]\w*(<[^>]*>)?)\s+\w+\s*[({<]|^\s*import\s+(java|org|com)\.|System\.out\./m],
     ['csharp', /^\s*using\s+[A-Z][\w.]*;|\bnamespace\s+[A-Z]|Console\.Write/m], ['php', /<\?php|\$\w+\s*->/],
     ['go', /^package\s+\w+$|\bfunc\s+(\(\w+\s+\*?\w+\)\s*)?\w+\(|:=/m], ['rust', /\bfn\s+\w+\s*(<[^>]*>)?\(|\blet\s+mut\b|\bimpl\b.*\{/],
@@ -124,5 +125,5 @@ export function guess(t) {
     ['ruby', /^\s*def\s+\w+[^:]*$[^]*^\s*end\s*$/m], ['tsx', /<\/?[A-Za-z][\w.]*(\s[^>]*)?>[^]*\breturn\b|\breturn\s*\(\s*</], ['typescript', /\b(interface|type)\s+\w+\s*[={]|:\s*(string|number|boolean|void|Promise<)/],
     ['javascript', /\b(const|let|var|function)\b|=>|console\./],
   ];
-  return tests.find(([, re]) => re.test(t))?.[0] ?? 'text';
+  return tests.find(([, re]) => re.test(t))?.[0] ?? 'code';
 }

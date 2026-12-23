@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { Engine, MODES } from '../core/engine.mjs';
 import { setWasmDir } from '../core/parser.mjs';
 import { getProvider, listProviders, loadConfig, saveConfig } from '../core/ai.mjs';
-import { LANGS } from '../core/langs.mjs';
+import { extFor } from '../core/langs.mjs';
 import { parseSections } from '../ui/md.js';
 
 const VS_LANG = { javascriptreact: 'javascript', typescriptreact: 'tsx', c: 'cpp' };
@@ -44,7 +44,7 @@ export function activate(ctx) {
     fs.mkdirSync(dir, { recursive: true });
     const e = engineFor(dir);
     await e.opening;
-    const rel = `unsaved.${LANGS[id]?.ext[0] ?? 'txt'}`;
+    const rel = `unsaved.${extFor(id)}`;
     await e.ws.setText(rel, doc.getText());
     return { e, rel, doc };
   }

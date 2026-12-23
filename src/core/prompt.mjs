@@ -92,6 +92,8 @@ export function buildPrompt(engine, f, mode) {
   if (sym?.doc) facts.push(`Author's own description (may be out of date): ${sym.doc.slice(0, 400)}`);
   if (sym?.tags.length) facts.push(`Labels on it: ${sym.tags.join(' ')}`);
   if (f.parsed && sym) facts.push(f.calledBy.length ? `Used by: ${f.calledBy.slice(0, 10).map((c) => loc(c) + (c.sure ? '' : ' [likely]')).join('; ')}${f.calledByTotal > 10 ? `; and ${f.calledByTotal - 10} more` : ''}` : `Used by: no caller found in this codebase${sym.tags.length ? ' (its labels suggest a framework may call it)' : ' (it may be an entry point, called by a framework, or unused)'}`);
+  if (f.testsMaybe && !f.testsTotal) facts.push(`Test files have ${f.testsMaybe} calls to something named ${sym.name.split('.').pop()}, but it cannot be told whether it is this one. Do not say it is certainly untested.`);
+  if (f.maybeTotal) facts.push(`Cannot tell: ${f.maybeTotal} more places call something named ${sym.name.split('.').pop()} on a value whose type is unknown, for example ${f.maybe.slice(0, 3).map((c) => `${c.file}:${c.line}`).join(', ')}. Mention this if you talk about who uses it.`);
   if (f.calls.length) facts.push(`Calls in this codebase: ${f.calls.map(loc).join('; ')}`);
   if (f.outside.length) facts.push(`Calls to libraries or unknown code: ${f.outside.join(', ')}`);
   if (f.needs.length) facts.push(`Values it reads from earlier lines: ${f.needs.map((n) => `${n.name} (L${n.line})`).join(', ')}`);

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { builtinModules } from 'node:module';
-import { LANGS } from './langs.mjs';
+import { cfgOf } from './langs.mjs';
 import { walk, line, endLine, field, oneLine } from './parser.mjs';
 import { callee, isNew } from './extract.mjs';
 
@@ -13,7 +13,7 @@ const builtins = new Set(builtinModules);
 export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
   const found = [];
   const add = (n, severity, title, why, fix) => found.push({ line: typeof n === 'number' ? n : line(n), severity, title, why, fix, source: 'check' });
-  const cfg = LANGS[langId];
+  const cfg = cfgOf(langId);
   const lines = text.split('\n');
   const loopDepth = [];
 
@@ -26,9 +26,11 @@ export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
     if (/^(catch_clause|except_clause)$/.test(t)) {
       const body = field(n, 'body') ?? n.namedChildren.find((k) => /block/.test(k.type));
       const stmts = body?.namedChildren.filter((k) => !/comment/.test(k.type)) ?? [];
-      const silent = body && (stmts.length === 0 || (stmts.length === 1 && stmts[0].type === 'pass_statement'));
-      if (silent && !isTest) add(n, /\/\/|\/\*|#/.test(n.text) ? 'medium' : 'high', 'Errors are swallowed silently', 'If the code above fails, nothing is logged and nobody finds out. The program carries on with missing or wrong data.', 'Log the error at least, or let it go up to a caller that can deal with it.');
-      else if (langId === 'python' && /^except\s*:/.test(n.text)) add(n, 'medium', 'Catches everything, even Ctrl+C', 'A bare `except:` also traps exit and interrupt signals, and hides typos such as a wrong variable name.', 'Catch the specific error you expect, or `except Exception` at the outer edge.');
+      const bare = (cfg.neutral ? n.text.replace(/^[^\n{]*(\{|\n|$)/, '') : body?.text ?? '').replace(/\/\/.*|#.*|--.*|\/\*[^]*?\*\//g, '').replace(/[{}():;\s]|\bend\b|\bpass\b|\bdo\b|\bbegin\b/g, '');
+      const silent = body && !bare && (stmts.length === 0 || (stmts.length === 1 && stmts[0].type === 'pass_statement'));
+      const tidy = /^\{?\s*(await\s+)?[\w?.!()\s]*?(close|dispose|cancel|stop|kill|unlink|destroy|abort|shutdown|flush)\w*\s*\([^;]*\);?\s*\}?$/i.test(field(n.parent, 'body')?.text ?? ''); // tidying up: nothing useful can be done if it fails
+      if (silent && !isTest) add(n, tidy ? 'low' : langId === 'python' && /^except\s*\(?\s*\w/.test(n.text) && !/^except\s*\(?\s*(Base)?Exception\b/.test(n.text) ? 'low' : /\/\/|\/\*|#/.test(n.text) ? 'medium' : 'high', 'Errors are swallowed silently', 'If the code above fails, nothing is logged and nobody finds out. The program carries on with missing or wrong data.', 'Log the error at least, or let it go up to a caller that can deal with it.');
+      else if (langId === 'python' && /^except\s*:/.test(n.text) && !/\braise\b/.test(body?.text ?? '')) add(n, 'medium', 'Catches everything, even Ctrl+C', 'A bare `except:` also traps exit and interrupt signals, and hides typos such as a wrong variable name.', 'Catch the specific error you expect, or `except Exception` at the outer edge.');
       if (langId === 'java' && /\.printStackTrace\(\)/.test(body?.text ?? '') && stmts.length === 1) add(n, 'medium', 'Error is printed, then ignored', 'printStackTrace goes to the console, not your logs, and the method continues as if nothing had failed.', 'Use the logger and rethrow, or return a clear failure.');
     }
 
@@ -74,6 +76,13 @@ export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
       }
     }
 
+    if (cfg.neutral && t === 'string' && /^\W*(SELECT\s[^]*\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b/i.test(n.text)) {
+      const after = text.slice(n.endIndex, n.endIndex + 80), joined = /^\s*(\+\+|\+|\.\.|&|\|\||<>|~|\.)\s*([A-Za-z_$][\w.$]*)/.exec(after);
+      const inner = [...n.text.matchAll(/\$\{([^}]+)\}|\$(\w+)|\\\(([^)]+)\)|#\{([^}]+)\}/g)].filter((m) => !/^\d+$/.test(m[2] ?? '')).map((m) => ({ before: n.text.slice(0, m.index), expr: m[1] ?? m[2] ?? m[3] ?? m[4] }));
+      if (joined && !/^(sql|pls|plsql|pkb)$/.test(langId.slice(4))) inner.push({ before: n.text.replace(/["'`]+$/, ''), expr: joined[2] });
+      const bad = inner.find((x) => /(=|<|>|\bLIKE|\bIN\s*\(|\bVALUES\s*\([^()]*|['"%])\s*$/i.test(x.before));
+      if (bad) add(n, 'high', 'Values are pasted into an SQL command', `\`${oneLine(bad.expr, 40)}\` becomes part of the query text. If it comes from outside, someone can change what the query does (SQL injection). A quote in normal data also breaks it.`, 'Pass values as query parameters instead of joining text.');
+    }
     if (/^(string|string_literal)$/.test(t) && n.text.length < 200 && !isTest) {
       const p = n.parent;
       const key = p && (field(p, 'name') ?? field(p, 'left') ?? field(p, 'key') ?? field(p, 'property'))?.text;
@@ -86,6 +95,22 @@ export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
     if (isLoop) loopDepth.pop();
     if (cfg.functions.has(t) || cfg.lambdas.has(t)) loopDepth.pop();
   };
+
+  // Checks that read one line at a time, for languages and setup files where that is enough.
+  const kind = langId.replace(/^any:/, '');
+  const LINES = [
+    [/^(php)$/, /\b(system|exec|shell_exec|passthru|popen|proc_open)\s*\([^)]*\$_(GET|POST|REQUEST|COOKIE)/, 'high', 'Outside input is run as a command', 'Whatever a visitor types becomes part of a command on the server.', 'Do not build commands from input. If you must, use `escapeshellarg` and a list of allowed values.'],
+    [/^(php)$/, /\b(echo|print)\b[^;]*\$_(GET|POST|REQUEST|COOKIE)(?![^;]*(htmlspecialchars|htmlentities|intval))/, 'high', 'Outside input is shown on the page as it is', 'A visitor can put a script in it that then runs for other people (XSS).', 'Wrap it in `htmlspecialchars(...)`.'],
+    [/^(c|cpp|objc|ino)$/, /(?<![\w.>:])gets\s*\(/, 'high', '`gets` cannot be used safely', 'It has no idea how big the buffer is, so a long line overwrites other memory.', 'Use `fgets` with the buffer size.'],
+    [/^(c|cpp|objc|ino)$/, /(?<![\w.>:])(strcpy|strcat|sprintf|vsprintf)\s*\(\s*[^,]+,\s*(?!\s*"(?:[^"%\\]|\\.)*"\s*\))/, 'medium', 'Copies text without checking its size', 'If the text is longer than the space for it, it overwrites other memory. That is a classic way in for attackers.', 'Use `snprintf` or another call that takes the size of the buffer.'],
+    [/^(dockerfile|containerfile)$/, /^\s*(ENV|ARG)\s+\w*(PASSWORD|PASSWD|SECRET|API_?KEY|TOKEN|PRIVATE_KEY)\w*\s*[= ]\s*["']?[^\s"'$]{4,}/i, 'high', 'Secret baked into the image', 'Anyone who can download the image can read it, even if a later line removes it.', 'Pass it when the container starts, or use build secrets.'],
+    [/^(dockerfile|containerfile)$/, /^\s*FROM\s+(?!scratch)[^\s:@]+(:latest)?(\s+as\b.*)?\s*$/i, 'low', 'The base image has no fixed version', 'The same file can give a different result next month.', 'Name a version, for example `node:22-slim`.'],
+    [/^(sh|bash|zsh|dockerfile)$/, /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/, 'medium', 'Runs a script straight from the internet', 'If that site is changed or broken into, its code runs here without anyone reading it.', 'Download it, check it (for example its checksum), then run it.'],
+    [/^(sh|bash|zsh)$/, /\brm\s+-\w*r\w*\s+(-\w+\s+)*"?\$\{?\w+\}?"?\/"?(\*|\s|$)/, 'high', 'Can delete everything if the variable is empty', 'With an empty variable this becomes `rm -rf /`.', 'Use `"${NAME:?}/"`, which stops when the value is empty.'],
+    [/^(tf|hcl)$/, /cidr_(blocks|ipv4)\s*=\s*\[?\s*"0\.0\.0\.0\/0"/, 'medium', 'Open to the whole internet', '`0.0.0.0/0` means any address. That is right for a public web server or outgoing traffic, and wrong for a database or SSH.', 'Check that this is meant, or list only the addresses that need it.'],
+  ];
+  const rules = LINES.filter(([l]) => l.test(kind));
+  if (rules.length) lines.forEach((l, k) => { if (l.length > 2000 || /^\s*(#(?!\s*\w+\s*\()|\/\/|\*)/.test(l)) return; for (const [, re, sev, title, why, fix] of rules) if (re.test(l)) { add(k + 1, sev, title, why, fix); break; } });
 
   const callChecks = (n, c, args, a) => {
     const full = c.recv ? `${c.recv}.${c.name}` : c.name;
@@ -142,7 +167,7 @@ function pasted(s, type, langId) {
     const fixed = /^\s*(self\._|this\.#|[A-Z][A-Z0-9_]*\b(?!\())|\b(quote\w*|escape_?id\w*|ident\w*|sql\.Identifier)\s*\(/i.test(expr) && !/^\s*[a-z]\w*\s*$/.test(expr);
     out.push({ expr: expr.trim(), value, fixed });
   };
-  const re = type === 'template_string' ? /\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g : langId === 'python' && /(^|\s|\()[rR]?[fF][rR]?["']/.test(s) ? /(?<!\{)\{([^{}]+)\}/g : null;
+  const re = type === 'template_string' ? /\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g : langId === 'python' && /(^|\s|\()[rR]?[fF][rR]?["']/.test(s) ? /(?<!\{)\{([^{}]+)\}/g : langId === 'php' && s[0] === '"' ? /\{?\$(\w+(?:(?:->|\[)[\w'\]>-]+)*)\}?/g : langId === 'csharp' && s[0] === '$' ? /(?<!\{)\{([^{}]+)\}/g : null;
   if (re) for (const m of s.matchAll(re)) judge(s.slice(0, m.index), m[1], s.slice(m.index + m[0].length));
   else if (type.startsWith('binary_')) for (const m of s.matchAll(/(["'])\s*\+\s*(?=[^\s"'+])([^+]+?)\s*(?=\+|$)/g)) judge(s.slice(0, m.index), m[2]);
   return out;
@@ -215,11 +240,12 @@ export function edgeCases(sym, code) {
     const used = (re) => new RegExp(re.replace(/@/g, `\\b${n}`)).test(code);
     const ty = (p.type ?? '').toLowerCase();
     if (/request|response|context|event|^ctx|model$/.test(ty)) continue;
-    const isList = /list|array|\[\]|iterable|collection|set<|sequence/.test(ty) || used('for\\s*\\(?.*(in|of|:)\\s+@\\b') || used('@\\.(map|filter|forEach|stream|reduce)\\b') || used('\\b(sum|len|max|min|sorted|any|all|count)\\(\\s*@\\s*\\)');
+    const other = /^[A-Z]\w+$/.test((p.type ?? '').replace(/[?!]$/, '')) && !/^(String|Integer|Long|Double|Float|Number|Int|List|Array|Set|Map|Char|Collection|Decimal|BigDecimal|Str|Sequence|Iterable|Any)/.test(p.type);
+    const isList = !other && (/list|array|\[\]|iterable|collection|set<|sequence/.test(ty) || used('for\\s*\\(?.*(in|of|:)\\s+@\\b') || used('@\\.(map|filter|forEach|stream|reduce)\\b') || used('\\b(sum|len|max|min|sorted|any|all|count)\\(\\s*@\\s*\\)'));
     const perItem = used('/\\s*(len\\(\\s*@\\s*\\)|count\\(\\s*@\\s*\\)|@\\.(length|size\\(\\)|Count|len\\(\\)))');
-    const isText = /str|text|char/.test(ty) || used('@\\.(strip|trim|split|lower|toLowerCase|toUpperCase|startswith|startsWith|replace|matches)\\b');
-    const isNum = /int|long|float|double|number|decimal/.test(ty) || used('@\\s*[-*/%<>]\\s*[\\w.]') || used('[-*/%<>]\\s*@\\b');
-    if (used('/\\s*@\\b(?!\\s*[/*])') || used('%\\s*@\\b')) add(n, '0', 'the code divides by it');
+    const isText = !other && (/str|text|char/.test(ty) || used('@\\.(strip|trim|split|lower|toLowerCase|toUpperCase|startswith|startsWith|replace|matches)\\b'));
+    const isNum = !other && (/int|long|float|double|number|decimal/.test(ty) || used('@\\s*[-*/%<>]\\s*[\\w.]') || used('[-*/%<>]\\s*@\\b'));
+    if (used('/\\s*@\\b(?!\\s*[/*])') || used('(?<!%)%\\s*@\\b')) add(n, '0', 'the code divides by it');
     if (isList) { add(n, 'an empty list', perItem ? 'the code divides by how many there are, which would be zero' : used('@\\s*\\[\\s*(0|-1)\\s*\\]|@\\.get\\(0\\)|@\\.(first|at)\\b') ? 'the code takes an item from it by position' : 'loops do nothing and totals may be undefined'); add(n, 'one item, and duplicates', 'comparisons and first/last logic often slip here'); } else if (isText) add(n, 'empty text, spaces only, and emoji or accents', 'text checks often forget these');
     else if (isNum) add(n, '0, a negative number, and a very large one', 'limits are where number logic breaks');
     if (!/^(int|long|double|float|boolean|bool|char|byte|short)$/.test(ty) && !p.optional && !new RegExp(`\\b${n}\\b\\s*(===?|!==?|is)\\s*(not\\s+)?(null|undefined|None|nil)|!\\s*${n}\\b|not\\s+${n}\\b|if\\s*\\(?\\s*${n}\\s*[):]|\\b${n}\\s*\\?|@NonNull|@NotNull|@Valid|requireNonNull`).test(code) && used('@\\s*[.\\[]')) add(n, 'nothing at all (null / None)', 'it is used right away, with no check that it exists');

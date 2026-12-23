@@ -1,16 +1,23 @@
 // Draws a function as a flowchart. Shapes and arrows come from the syntax tree, so the picture cannot invent steps.
-import { LANGS } from './langs.mjs';
-import { field, line, endLine, oneLine } from './parser.mjs';
+import { cfgOf } from './langs.mjs';
+import { macroBlock } from './extract.mjs';
+import { field, line, endLine, oneLine, bare } from './parser.mjs';
 import { funcName } from './extract.mjs';
 
 const MAX_NODES = 34;
 const BLOCK = /^(block|statement_block|compound_statement|body_statement|switch_block|then|do|do_block|statement_list|constructor_body)$/;
-const cond = (n) => oneLine((n?.text ?? '').replace(/^\(([^]*)\)$/, '$1'), 60);
+const cond = (n) => oneLine(bare(n?.text ?? ''), 60);
+
+// Where `break` inside a switch leaves the switch. Elsewhere (shell, Rust, Python, Kotlin, ...) it leaves the loop around it.
+const SWITCH_BREAKS = /^(javascript|typescript|tsx|java|c|cpp|csharp|php|go|swift|dart|objc|solidity|glsl|groovy|zig|awk|powershell)$|^any:(d|hx|as|ino|hlsl|metal|wgsl|cs|m|mm|pawn|sp|gd|vala|jsp|aspx)$/;
+
+const balanced = (t) => { let d = 0; for (const c of t) { if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; } return d === 0; };
 
 export function buildFlow(fnNode, langId) {
-  const cfg = LANGS[langId];
+  const cfg = cfgOf(langId);
   const nodes = [], edges = [];
-  const loops = [];
+  const gotos = new Map();
+  const loops = [], guards = []; // guards: enclosing try blocks that have a `finally`
   let truncated = false;
 
   const add = (kind, text, n) => {
@@ -31,11 +38,59 @@ export function buildFlow(fnNode, langId) {
   const seq = (stmts, into) => {
     let open = into, plain = null;
     for (let s of stmts) {
-      if (!open.length) return open; // nothing after a return is reachable
+      const mark = /^labeled_statement$/.test(s.type) ? (field(s, 'label') ?? s.namedChildren[0])?.text : null;
+      if (mark && gotos.has(mark)) { open = [...open, ...gotos.get(mark)]; gotos.delete(mark); plain = null; }
+      if (!open.length) { if (/^goto|label/.test(s.type) || gotos.size) continue; return open; } // nothing after a return is reachable
+      if (s.type === 'goto_statement') { const to = (field(s, 'label') ?? s.namedChildren[0])?.text; gotos.set(to, [...(gotos.get(to) ?? []), ...open.map((o) => ({ ...o, label: o.label || `go to ${to}` }))]); open = []; continue; }
       if (nodes.length >= MAX_NODES) { if (!truncated) { truncated = true; const m = add('step', '… more steps', s); link(open, m); open = out(m); } return open; }
-      if (s.type === 'expression_statement' && /^(if|match|for|while|loop|return)_expression$/.test(s.namedChildren[0]?.type ?? '')) s = s.namedChildren[0];
+      if (s.type === 'expression_statement' && /^(if|match|for|while|loop|return|break|continue|when|switch|try|throw)_expression$|^(break|next|yield|switch_statement|if_statement|try_statement)$/.test(s.namedChildren[0]?.type ?? '')) s = s.namedChildren[0];
       const t = s.type;
-      const special = step(s, t, open);
+      let label = null;
+      if (/^labeled_(statement|expression)$/.test(t)) { label = (field(s, 'label') ?? s.namedChildren[0])?.text; s = field(s, 'body') ?? s.namedChildren.at(-1); }
+      const inner = controlInside(s);
+      if (inner && !cfg.functions.has(t) && !cfg.classes.has(t)) {
+        // x = match ... { }  and  return if ... : draw the choice, then what is done with its result.
+        const after = step(inner, inner.type, open);
+        if (after) {
+          const cut = (inner.startIndex ?? 0) - (s.startIndex ?? 0), left = oneLine(s.text.slice(0, cut).replace(/\s+$/, ''), 40), ret = /^return\b/.test(left);
+          const n = add(ret ? 'end' : 'step', `${left} that result`, s); n.end = n.line;
+          if (after.length) { link(after, n); open = ret ? leave(n) : out(n); } else { nodes.pop(); open = []; }
+          plain = null; continue;
+        }
+      }
+      pending = label;
+      if (langId === 'rust' && t === 'let_declaration' && field(s, 'alternative')) { // let Some(x) = y else { return };
+        const q = add('ask', `${oneLine(field(s, 'value')?.text ?? '', 34)} fits ${oneLine(field(s, 'pattern')?.text ?? '', 24)}?`, s); q.end = q.line; link(open, q);
+        open = [...out(q, 'yes'), ...seq(kids(field(s, 'alternative')), out(q, 'no'))]; plain = null; continue;
+      }
+      if (/^preproc_if(def)?$/.test(t)) { // code chosen when the program is built
+        const name = field(s, 'name') ?? field(s, 'condition'), neg = /^\s*#\s*ifndef/.test(s.text), alt = field(s, 'alternative');
+        const body = s.namedChildren.filter((k) => k.id !== name?.id && k.id !== alt?.id && !/comment/.test(k.type));
+        const q = add('ask', `built ${neg ? 'without' : 'with'} ${oneLine(name?.text ?? '', 40)}?`, s); q.end = q.line; link(open, q);
+        open = [...seq(body.flatMap(kids), out(q, 'yes')), ...(alt ? seq((alt.type === 'preproc_else' ? alt.namedChildren.filter((k) => !/comment/.test(k.type)).flatMap(kids) : [alt]), out(q, 'no')) : out(q, 'no'))]; plain = null; continue;
+      }
+      if (macroBlock(s, langId)) { // EACH(list, x) { ... }
+        const head = oneLine(field(s, 'declarator').text, 60), body = kids(field(s, 'body'));
+        if (/each|for|while|loop|iter/i.test(head.split('(')[0])) { const q = add('loop', head, s); link(open, q); const ctx = { q, breaks: [], isLoop: true }; loops.push(ctx); for (const o of seq(body, out(q, 'each time'))) edges.push({ from: o.id, to: q.id, label: o.label ?? '', back: true }); loops.pop(); open = [...out(q, 'done'), ...ctx.breaks]; }
+        else { const n = add('step', head, s); n.end = n.line; link(open, n); open = seq(body, out(n)); }
+        plain = null; continue;
+      }
+      const bail = /^(.*?\S)\s*(\?:|\?\?|\|\||\bor\b)\s*((?:return|continue|break|throw|raise|die|exit|next)\b[^\n]*)$/s.exec(s.text.replace(/;\s*$/, ''));
+      if (bail && !/\n/.test(bail[3]) && !/^(if|while|for|when|unless|switch|case|try|return|throw)\b/.test(s.text) && !cfg.functions.has(t) && !cfg.classes.has(t) && !/[{]\s*$/.test(bail[1]) && balanced(bail[1])) {
+        const q = add('ask', `${oneLine(bail[1].replace(/^(?:val|var|let|my|const)?\s*[\w$: ?<>]*\s=\s/, ''), 50)} gave something?`, s); link(open, q);
+        const w = bail[3], no = out(q, 'no');
+        if (/^(throw|raise|die|exit)/.test(w)) { const n = add('fail', oneLine(w, 60), s); link(no, n); leave(n); }
+        else if (/^return/.test(w)) { const n = add('end', oneLine(w, 60), s); link(no, n); leave(n); }
+        else { const l = [...loops].reverse().find((x) => x.isLoop); if (/^break/.test(w)) l?.breaks.push(...no); else if (l?.q) for (const o of no) edges.push({ from: o.id, to: l.q.id, label: 'no', back: true }); }
+        open = out(q, 'yes'); plain = null; continue;
+      }
+      // Kotlin's synchronized(x) { ... return y }: a return in there leaves the whole function.
+      if (langId === 'kotlin' && /^call/.test(t) && /\breturn\b(?!@)|\bthrow\b/.test(s.text)) {
+        const lam = [...s.namedChildren].reverse().flatMap((x) => [x, ...x.namedChildren]).find((x) => x.type === 'lambda' || x.type === 'arrow_function' || cfg.lambdas.has(x.type));
+        const b = lam && (field(lam, 'body') ?? lam);
+        if (b && /^(synchronized|run|let|also|apply|with|use|withLock|repeat|forEach)\b|\.(let|run|also|apply|use|withLock)\s*\{/.test(s.text)) { const n = add('step', oneLine(s.text.split('{')[0], 60), s); n.end = n.line; link(open, n); open = seq(kids(b), out(n)); plain = null; continue; }
+      }
+      const special = step(s, s.type, open);
       if (special) { open = special; plain = null; continue; }
       if (cfg.functions.has(t) || cfg.classes.has(t)) continue;
       // Neighbouring simple statements share one box, three at most.
@@ -45,9 +100,25 @@ export function buildFlow(fnNode, langId) {
     return open;
   };
 
+  let pending = null;
+  const VALUE = /^(if_expression|match_expression|when_expression|switch_expression|try_expression|if_statement|switch_statement|try_statement|case|if|unless|begin)$/;
+  /** A choice or a try used as a value: let x = match y { ... } */
+  const controlInside = (s) => {
+    if (!/^(let_declaration|assignment|assignment_expression|expression_statement|lexical_declaration|local_variable_declaration|variable_declaration|return_statement|return_expression|val_definition|assignment_statement|short_var_declaration)$/.test(s.type)) return null;
+    let v = field(s, 'value') ?? field(s, 'right');
+    if (!v) { const d = s.namedChildren.find((k) => /declarator$|^assignment/.test(k.type)); v = d ? field(d, 'value') ?? field(d, 'right') : /^return|^expression_statement/.test(s.type) ? s.namedChildren[0] : null; }
+    while (v && /^(try_expression|await_expression|parenthesized_expression|x_\w+)$/.test(v.type) && v.namedChildren.length === 1 && !VALUE.test(v.type === 'try_expression' && langId === 'rust' ? 'x' : v.type)) v = v.namedChildren[0];
+    if (langId === 'rust' && v?.type === 'try_expression') { v = v.namedChildren[0]; if (!v || !VALUE.test(v.type)) return null; }
+    return v && v !== s && VALUE.test(v.type) && line(v) !== endLine(v) ? v : null;
+  };
+  /** Leaving the function from inside try/finally runs the finally part first. */
+  const leave = (n) => { if (guards.length) guards.at(-1).push({ id: n.id, label: 'on the way out' }); return []; };
+  const loopFor = (s) => { const l = (field(s, 'label') ?? s.namedChildren.find((k) => /label/.test(k.type)))?.text; return (l && [...loops].reverse().find((x) => x.name === l)) || null; };
+
   const step = (s, t, open) => {
-    if (/^(if_statement|if_expression|if|unless|elif_clause|elsif)$/.test(t)) {
-      const q = add('ask', cond(field(s, 'condition')) + '?', field(s, 'condition') ?? s);
+    const myLabel = pending; pending = null;
+    if (/^(if_statement|if_expression|if|unless|elif_clause|elsif|if_modifier|unless_modifier)$/.test(t)) {
+      const q = add('ask', (/^unless/.test(t) ? `not (${cond(field(s, 'condition'))})` : cond(field(s, 'condition'))) + '?', field(s, 'condition') ?? s);
       link(open, q);
       const yes = seq(kids(field(s, 'consequence') ?? field(s, 'body')), out(q, 'yes'));
       // Python lists elif/else as separate alternatives on the same node.
@@ -59,6 +130,7 @@ export function buildFlow(fnNode, langId) {
           link(no, q2);
           ends.push(...seq(kids(field(a, 'consequence')), out(q2, 'yes')));
           no = out(q2, 'no');
+          if (a.type === 'elsif') { let z = field(a, 'alternative'); while (z?.type === 'elsif') { const q3 = add('ask', cond(field(z, 'condition')) + '?', field(z, 'condition')); link(no, q3); ends.push(...seq(kids(field(z, 'consequence')), out(q3, 'yes'))); no = out(q3, 'no'); z = field(z, 'alternative'); } if (z) no = seq(kids(z), no); }
         } else no = seq(kids(a), no);
       }
       return [...yes, ...ends, ...no];
@@ -67,21 +139,24 @@ export function buildFlow(fnNode, langId) {
       const q = add('loop', /while/.test(t) ? `while ${cond(field(s, 'condition'))}` : header(s), s);
       q.end = q.line;
       link(open, q);
-      const ctx = { q, breaks: [] };
+      const ctx = { q, breaks: [], isLoop: true, name: myLabel ?? field(s, 'label')?.text ?? s.namedChildren.find((k) => k.type === 'label')?.text };
       loops.push(ctx);
       const back = seq(kids(field(s, 'body')), out(q, 'each time'));
       loops.pop();
       for (const b of back) edges.push({ from: b.id, to: q.id, label: b.label ?? '', back: true });
-      return [...out(q, 'done'), ...ctx.breaks];
+      const forever = t === 'loop_expression' || t === 'loop' || /^(true|1|True)$/.test(cond(field(s, 'condition'))) || (langId === 'go' && !s.namedChildren.some((k) => k.type !== 'block' && k.type !== 'comment'));
+      const alt = /python/.test(langId) ? field(s, 'alternative') : null; // for ... else: runs when the loop was not broken off
+      const done = forever ? [] : alt ? seq(kids(alt), out(q, 'done')) : out(q, 'done');
+      return [...done, ...ctx.breaks];
     }
     if (t === 'do_statement') {
       const first = nodes.length;
-      const ctx = { q: null, breaks: [] };
+      const ctx = { q: null, breaks: [], isLoop: true, name: myLabel };
       loops.push(ctx);
       const body = seq(kids(field(s, 'body')), open);
       loops.pop();
       const q = add('ask', cond(field(s, 'condition')) + '?', field(s, 'condition'));
-      link(body, q);
+      link([...body, ...(ctx.nexts ?? [])], q);
       if (nodes[first] && nodes[first] !== q) edges.push({ from: q.id, to: nodes[first].id, label: 'again', back: true });
       return [...out(q, 'done'), ...ctx.breaks];
     }
@@ -90,7 +165,9 @@ export function buildFlow(fnNode, langId) {
       const a = add('try', res ? `try ${oneLine(res.text, 60)}` : 'try', s);
       a.end = a.line;
       link(open, a);
-      const body = seq(kids(field(s, 'body')), out(a));
+      const fin0 = s.namedChildren.find((h) => /finally_clause|ensure/.test(h.type)), exits = [];
+      if (fin0) guards.push(exits);
+      const body = seq(kids(field(s, 'body') ?? s.namedChildren.find((k) => BLOCK.test(k.type))), out(a));
       const ends = [...body];
       let fin = null;
       for (const h of s.namedChildren) {
@@ -101,38 +178,47 @@ export function buildFlow(fnNode, langId) {
           ends.push(...seq(kids(field(h, 'body') ?? h.namedChildren.find((k) => BLOCK.test(k.type))), out(q)));
         } else if (/finally_clause|ensure/.test(h.type)) fin = h;
       }
+      if (fin0) guards.pop();
       if (!fin) return ends;
       const f = add('step', 'finally (always runs)', fin);
       f.end = f.line;
-      link(ends.length ? ends : out(a), f);
+      link([...ends, ...exits], f);
       const after = seq(kids(fin), out(f));
-      return ends.length ? after : [];
+      if (!exits.length) return ends.length ? after : [];
+      if (after.length) { const g = add('end', 'leaves with the result from above', null); link(after.map((x) => ({ ...x, label: ends.length ? 'if it was leaving' : x.label })), g); leave(g); }
+      return ends.length ? after.map((x) => ({ ...x, label: 'otherwise' })) : [];
     }
-    if (/^(switch_statement|switch_expression|match_statement|match_expression|expression_switch_statement)$/.test(t)) {
-      const q = add('ask', cond(field(s, 'value') ?? field(s, 'condition') ?? field(s, 'subject') ?? s.namedChildren[0]) + ' is…', s);
+    if (/^(switch_statement|switch_expression|match_statement|match_expression|expression_switch_statement|type_switch_statement|select_statement|case|case_match|when_expression)$/.test(t)) {
+      const subj = field(s, 'value') ?? field(s, 'condition') ?? field(s, 'subject') ?? (/^(expression_switch|type_switch|select)_/.test(t) || !s.namedChildren[0] || /case|when|body/.test(s.namedChildren[0].type) ? null : s.namedChildren[0]);
+      const q = add('ask', t === 'select_statement' ? 'which is ready first?' : subj ? cond(subj) + ' is…' : 'which of these is true?', s);
       q.end = q.line;
       link(open, q);
-      const ctx = { q: loops.at(-1)?.q, breaks: [] };
+      const ctx = { q: loops.at(-1)?.q, breaks: [], through: !SWITCH_BREAKS.test(langId) };
       loops.push(ctx);
       const body = field(s, 'body') ?? s;
-      let fall = [], hasDefault = false;
+      let fall = [], hasDefault = t === 'select_statement' || /^(gleam|elm|rescript|haskell|rust|swift|elixir|erlang|scala|ocaml|any:fs|any:ml)$/.test(langId); // these must cover every case
       const ends = [];
       for (const k of body.namedChildren) {
-        if (!/case|default|switch_rule|switch_block_statement_group|switch_section|match_arm/.test(k.type)) continue;
-        const head = oneLine(k.text.split(/:(?!:)|->|=>|\n/)[0].replace(/^case\s+/, ''), 28);
-        if (/^(default|_)$/.test(head)) hasDefault = true;
-        const pattern = [field(k, 'value'), field(k, 'pattern')].filter(Boolean).map((x) => x.id);
-        const stmts = k.namedChildren.filter((x) => !/switch_label|case_pattern|comment|_pattern$/.test(x.type) && !pattern.includes(x.id)).flatMap(kids);
+        if (!/case|default|switch_rule|switch_block_statement_group|switch_section|match_arm|^when$|^else$/.test(k.type)) continue;
+        const head = k.head !== undefined ? oneLine(k.head, 28) : /^(case_statement|switch_case)$/.test(k.type) && field(k, 'value') ? oneLine(field(k, 'value').text, 28) : oneLine(k.text.replace(/^(\s*#\[[^\]]*\])+\s*/, '').split(k.type === 'match_arm' ? /=>/ : k.type === 'when' ? /\bthen\b|\n/ : /(?<!['"]):(?![:=])|(?<=\w['"]):|(?<=''):|->|=>|\n/)[0].replace(/^(case|when)\s+/, ''), 28);
+        if (/^(default|_|anything else|else|otherwise|ELSE)$/.test(head) || /^else$|default/.test(k.type)) hasDefault = true;
+        const pattern = [k.type === 'match_arm' ? null : field(k, 'value'), field(k, 'pattern')].filter(Boolean).map((x) => x.id);
+        const stmts = k.namedChildren.filter((x) => !/switch_label|case_pattern|comment|_pattern$|attribute_item|^pattern$/.test(x.type) && !pattern.includes(x.id)).flatMap(kids);
         const o = seq(stmts, [...out(q, head), ...fall]);
-        if (/switch_rule|match_arm|case_clause/.test(k.type)) { ends.push(...o); fall = []; } else fall = o;
+        if ((/switch_rule|match_arm|case_clause|^when$|^else$|communication_case/.test(k.type) || (langId === 'go' && !/\bfallthrough\s*$/.test(k.text.trimEnd())))) { ends.push(...o); fall = []; } else fall = o;
       }
       loops.pop();
       return [...ends, ...fall, ...ctx.breaks, ...(hasDefault ? [] : out(q, 'none of these'))];
     }
-    if (/^(return_statement|return_expression|return)$/.test(t)) { link(open, add('end', oneLine(s.text.replace(/;$/, ''), 70), s)); return []; }
-    if (/^(throw_statement|raise_statement)$/.test(t)) { link(open, add('fail', oneLine(s.text.replace(/;$/, ''), 70), s)); return []; }
-    if (/^break_statement/.test(t) && loops.length) { loops.at(-1).breaks.push(...open); return []; }
-    if (/^continue_statement/.test(t) && loops.at(-1)?.q) { for (const o of open) edges.push({ from: o.id, to: loops.at(-1).q.id, label: o.label ?? '', back: true }); return []; }
+    if (/^(return_statement|return_expression|return)$/.test(t)) { const n = add('end', oneLine(s.text.replace(/;$/, ''), 70), s); link(open, n); return leave(n); }
+    if (t === 'call' && /^(ruby|elixir|julia|gdscript|r|any:cr|any:rb)$/.test(langId) && /^(raise|throw|error|stop|abort|exit|rethrow)\b/.test(s.text)) { const n = add('fail', oneLine(s.text, 70), s); link(open, n); return leave(n); }
+    if (/^(throw_statement|raise_statement|throw_expression)$/.test(t)) { const n = add('fail', oneLine(s.text.replace(/;$/, ''), 70), s); link(open, n); return leave(n); }
+    if (/^break(_statement|_expression)?$/.test(t) && loops.length) { (loopFor(s) ?? loops.findLast((l) => !l.through) ?? loops.at(-1)).breaks.push(...open); return []; }
+    if (/^(continue_statement|continue_expression|continue|next)$/.test(t)) {
+      const l = loopFor(s) ?? [...loops].reverse().find((x) => x.isLoop);
+      if (l?.q) { for (const o of open) edges.push({ from: o.id, to: l.q.id, label: o.label ?? '', back: true }); return []; }
+      if (l) { (l.nexts ??= []).push(...open); return []; }
+    }
     if (/^(with_statement|using_statement|synchronized_statement)$/.test(t)) {
       const w = add('step', header(s), s);
       w.end = w.line;

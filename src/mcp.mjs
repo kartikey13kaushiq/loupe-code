@@ -6,7 +6,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Engine, MODES } from './core/engine.mjs';
-import { LANGS } from './core/langs.mjs';
+import { extFor } from './core/langs.mjs';
 import { buildOverviewPrompt } from './core/prompt.mjs';
 import { guess } from './server.mjs';
 
@@ -59,11 +59,10 @@ export async function startMcp(defaultRoot, version) {
   s.registerTool('explain_snippet', {
     title: 'Explain pasted code', annotations: ro,
     description: 'Explain code that is not saved in a file, such as something just generated or pasted in chat.',
-    inputSchema: { code: z.string().max(200000), language: z.enum(Object.keys(LANGS)).optional(), mode },
+    inputSchema: { code: z.string().max(200000), language: z.string().max(30).optional().describe('Language name or file ending, for example "kotlin" or "cob". Any language works.'), mode },
   }, safe(async (a) => {
     const e = new Engine(path.join(defaultRoot, '.loupe-snippet'));
-    const lang = a.language ?? guess(a.code);
-    const file = `snippet.${lang === 'text' ? 'txt' : LANGS[lang].ext[0]}`;
+    const file = `snippet.${extFor(a.language ?? guess(a.code))}`;
     e.ws.link();
     await e.ws.setText(file, a.code);
     return pack(await e.prompt(file, 1, 1e9, a.mode), a.mode);
