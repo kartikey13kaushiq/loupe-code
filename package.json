@@ -2,7 +2,7 @@
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
   "description": "Point at code and read what it means: plain English, for a 10-year-old, or as a diagram. With pitfalls, tests and edge cases.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",

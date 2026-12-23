@@ -1,5 +1,6 @@
 // Loupe inside Claude Code, Copilot, Cursor and any other MCP client.
 // Here the AI you are already talking to writes the explanation. Loupe hands it the facts and the format, so no key is needed.
+import { oddities } from './core/probe.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -28,7 +29,7 @@ export async function startMcp(defaultRoot, version) {
   const workspace = z.string().optional().describe('Absolute path of the project folder. Leave out to use the current project.');
   const ro = { readOnlyHint: true, openWorldHint: false };
 
-  const pack = ({ facts: f, system, user }, m) => {
+  const pack = ({ facts: f, system, user }, m, e) => {
     const o = ['Write the explanation for the user now, using the rules, facts and headings below.', '', system, '', user];
     if (m === 'diagram' || m === 'all') {
       if (f.diagrams.flow) o.push('', 'Then show this flowchart exactly as it is, except replace each box text with your plain-word label for that id. Do not add, drop or reconnect boxes.', '```mermaid', f.diagrams.flow, '```');
@@ -36,6 +37,8 @@ export async function startMcp(defaultRoot, version) {
     }
     if (f.pitfalls.length) o.push('', 'Under "Watch out", include every one of these confirmed checks (say so if one is harmless here):', ...f.pitfalls.map((p) => `- [${p.severity}] L${p.line}: ${p.title}. ${p.why} Fix: ${p.fix}`));
     if (f.edgeCases.length && m !== 'kid') o.push('', 'Edge cases suggested from the inputs. Use the ones that matter under "Tests":', ...f.edgeCases.map((e) => `- ${e.input}: ${e.try} (${e.why})`));
+    const odd = f.parsed && !f.isTestFile && f.scope !== 'line' && m !== 'kid' ? oddities(e.ws, f, f.scope === 'whole' ? f.symbol.start : f.start, Math.min(f.scope === 'whole' ? f.symbol.end : f.end, f.start + 400)) : [];
+    if (odd.length) o.push('', 'The parser noticed these. It cannot tell whether they are mistakes. Look into each one before you write "Watch out", and report only real problems:', ...odd.map((x) => `- L${x.line}: ${x.text}`));
     return o.join('\n');
   };
 
@@ -53,7 +56,7 @@ export async function startMcp(defaultRoot, version) {
       b = hit.start; c = hit.end;
     }
     b ??= 1; c ??= a.start_line ? b : 1e9;
-    return pack(await e.prompt(a.file, b, c, a.mode), a.mode);
+    return pack(await e.prompt(a.file, b, c, a.mode), a.mode, e);
   }));
 
   s.registerTool('explain_snippet', {
@@ -65,7 +68,7 @@ export async function startMcp(defaultRoot, version) {
     const file = `snippet.${extFor(a.language ?? guess(a.code))}`;
     e.ws.link();
     await e.ws.setText(file, a.code);
-    return pack(await e.prompt(file, 1, 1e9, a.mode), a.mode);
+    return pack(await e.prompt(file, 1, 1e9, a.mode), a.mode, e);
   }));
 
   s.registerTool('codebase_overview', {

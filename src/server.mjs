@@ -73,9 +73,9 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
       if (!provider) { send({ noAi: true }); return res.end(); }
       const named = (m) => `${provider.label}${m ? ` (${m})` : ''}`;
       send({ ai: named(provider.modelName) }); provider.onModel = (m) => send({ ai: named(m) });
-      const args = { ...body, provider, signal, onText: (t) => send({ t }) };
+      const args = { ...body, provider, signal, onText: (t) => send({ t }), onSecond: () => send({ second: 'busy' }) };
       const r = body.explore !== undefined ? await e.explainExplore(args) : body.overview ? await e.explainOverview(args) : await e.explain(args);
-      send({ done: true, cached: r.cached });
+      send({ done: true, cached: r.cached, check: r.check ?? null, found: r.found ?? [], second: r.second ?? null, ...(r.mended ? { text: r.text } : {}) });
     } catch (err) { if (!signal.aborted) send({ error: String(err.message ?? err) }); }
     res.end();
   };

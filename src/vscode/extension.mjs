@@ -134,9 +134,9 @@ export function activate(ctx) {
           if (!p) return send({ noAi: true });
           const named = (m) => `${p.label}${m && p.id !== 'editor' ? ` (${m})` : ''}`;
           send({ ai: named(p.modelName) }); p.onModel = (m) => send({ ai: named(m) });
-          const args = { ...m.body, provider: p, signal: ac.signal, onText: (t) => send({ t }) };
+          const args = { ...m.body, provider: p, signal: ac.signal, onText: (t) => send({ t }), onSecond: () => send({ second: 'busy' }) };
           const r = m.body.explore !== undefined ? await e.explainExplore(args) : m.body.overview ? await e.explainOverview(args) : await e.explain(args);
-          send({ done: true, cached: r.cached });
+          send({ done: true, cached: r.cached, check: r.check ?? null, found: r.found ?? [], second: r.second ?? null, ...(r.mended ? { text: r.text } : {}) });
           if (!m.body.overview && m.body.explore === undefined) finished({ ...m.body, text: r.text, engine: e });
         } catch (err) { if (!ac.signal.aborted) send({ error: String(err.message ?? err) }); } finally { stops.delete(m.id); }
       }

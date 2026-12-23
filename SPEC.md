@@ -1,6 +1,6 @@
 # Loupe: full specification
 
-Version 1.5.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
+Version 1.6.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
 
 **Contents:** [1 Purpose](#1-purpose) · [2 Words used here](#2-words-used-here) · [3 Requirements](#3-requirements) · [4 Architecture](#4-architecture) · [5 The engine](#5-the-engine) · [6 Languages](#6-languages) · [7 The AI layer](#7-the-ai-layer) · [8 Ways to use it](#8-ways-to-use-it) · [9 Security and privacy](#9-security-and-privacy) · [10 Limits](#10-limits) · [11 Quality](#11-quality) · [12 Build and install](#12-build-and-install) · [13 Known gaps](#13-known-gaps) · [14 Before open source](#14-before-open-source) · [15 Extending it](#15-extending-it)
 
@@ -132,6 +132,8 @@ With MCP, Loupe does not call an AI. It hands facts and a format to the assistan
 | `src/core/prompt.mjs` | What the AI is told, and hiding of secrets |
 | `src/core/ai.mjs` | Talks to each AI, stores settings |
 | `src/core/clis.mjs` | Runs AI programs: Claude Code, Copilot, Codex, OpenCode, Antigravity |
+| `src/core/probe.mjs` | Where to look for mistakes: spots, things that do not match, state shared between methods |
+| `src/core/check.mjs` | Checks the AI's answer: do its line numbers, files and names exist? |
 | `src/core/cache.mjs` | Saved answers |
 | `src/server.mjs` | The local app's server |
 | `src/mcp.mjs` | The MCP server |
@@ -306,7 +308,7 @@ The universal reader relies on what languages share: words such as `function` an
 | 5 | OpenAI-compatible | None, the user sets it | Address and model. Key if the service needs one |
 | 6 | Ollama | First installed model with "coder" in its name, then other known ones | A local model |
 
-The user can also choose "No AI", or one of these programs. "Auto" never picks them, so code is not sent to a service nobody chose.
+The user can also choose "No AI", or one of these programs. "Auto" picks only Claude Code among them, so code is not sent to a service nobody chose.
 
 | Program | Where its model list comes from | How its tools are switched off |
 | --- | --- | --- |
@@ -342,6 +344,14 @@ The selected code, the function around it, the facts, short pieces of up to 3 ca
 | All | Everything above |
 
 In the card, warnings from fixed rules say **confirmed by a check**, and the AI's own say **the AI's view**. Line numbers that do not exist are crossed out.
+
+### 7.4b The second look and the answer check
+
+- **Second look** (`looksTwice` in `engine.mjs`, `buildHunt` in `prompt.mjs`): for small models (by name: Haiku, Flash, Mini, Luna and so on, "auto", Ollama), modes Simple and All, on code of 3 to 400 lines. It runs beside the main answer, so the wait grows little. The setting `secondLook` is `auto`, `always` or `never`.
+- It asks for **suspects**, not for a review. Told to review line by line, a small model agreed with everything. Told to name the likeliest slips and what each line would say without one, it found far more.
+- The parser first finds **things that do not match** (`oddities`): a call that leaves out a value the function can take, one name set with `=` and with `+=`, a value worked out and never used, a list taken over without a copy, a seconds value meeting a milliseconds one, a flag nothing sets, a counter cleared while its twin is not. They are put as questions, because the parser cannot tell which side is right. MCP answers get them too.
+- Findings the main answer already has are dropped. At most 3 are added, marked "found on a second look".
+- **Answer check** (`checkAnswer`): every `L12`, `path:line` and name in backticks is looked up. What does not exist is listed under the answer. A right file with a wrong folder is corrected. This proves a place exists, not that the story about it is right.
 
 ### 7.5 Saved answers
 
@@ -473,7 +483,7 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 
 ### Automated checks
 
-65 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
+71 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
 
 ### Tests on real projects
 
@@ -511,6 +521,21 @@ How to read the first table:
 By part in round 2 (both graders): position 100%, warnings 100%, callers 95%, flowcharts 95%, tests 86%, calls 81%.
 
 Weakest languages in round 2: Kotlin (Koin) and Swift (Kingfisher).
+
+### Small model against large model (24 December 2026)
+
+Another AI planted one realistic mistake each in functions of projects Loupe was not tuned on, and kept the answers sealed. Loupe was frozen before each round. Main answers were graded without knowing which model wrote them, by one grader (Claude Opus 5.6). "Found" means the answer names the mistake.
+
+| Sealed set | Planted | Haiku 5.5, second look | Sonnet 5.6, one look |
+| --- | --- | --- | --- |
+| jsoup, Werkzeug, h3, pflag | 16 | 14 | 15 |
+| jackson-core, rich, hono, go-redis (hard ones only) | 20 | 17 (16 with one look) | 18 |
+| **Both** | **36** | **31 (86%)** | **33 (92%)** |
+
+- An earlier sealed set (commons-cli, tenacity, ky, chi; 15 planted) gave Haiku 9 and Sonnet 13 with one look. The second look was then built on that set, where it brought Haiku to 13. That number is not counted above, because Loupe was tuned on it.
+- One mistake in the first set was half found by both and is not counted.
+- The second look added nothing wrong on the 14 untouched functions.
+- Each model was run once, through Claude's helper agents and not through the Claude Code program, several functions in one sitting. Expect a few points of difference from run to run.
 
 ### Not tested
 

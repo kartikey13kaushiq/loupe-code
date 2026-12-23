@@ -9,7 +9,7 @@ const LEVEL = { high: 'Serious', medium: 'Worth fixing', low: 'Minor' };
 /** host: { explain(req, onEvent) -> stop, goto(file, start, end), copy(text), chooseAi() } */
 export function createView(el, host) {
   let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0, walk = null, walkSoon = false, mapped = null;
-  function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false }; }
+  function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false, check: null, found: [], second: null }; }
 
   el.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-do],[data-line],[data-file]');
@@ -40,9 +40,10 @@ export function createView(el, host) {
       if (id !== run) return;
       if (e.ai) state.ai = e.ai;
       if (e.t) state.text += e.t;
+      if (e.second) state.second = e.second;
       if (e.noAi) { state.noAi = true; state.busy = false; }
       if (e.error) { state.error = e.error; state.busy = false; }
-      if (e.done) { state.busy = false; state.cached = e.cached; }
+      if (e.done) { state.busy = false; state.cached = e.cached; state.check = e.check ?? null; state.found = e.found ?? []; if (e.text) state.text = e.text; }
       schedule();
     });
   }
@@ -120,6 +121,9 @@ export function createView(el, host) {
       if (!((facts.pitfalls.length || extra) && /^\s*nothing stands out/i.test(rest.join('\n')))) other = md(rest.join('\n').trim());
     }
     const own = facts.pitfalls.map(item);
+    for (const x of state.found) extra += `<li class="risk ${x.severity}"><div><b>${LEVEL[x.severity]}</b> <button class="link" data-line="${x.line}">line ${x.line}</button> <span class="proof">found on a second look, the AI's view</span></div><p>${md1(x.text)}</p></li>`;
+    if (state.found.length && /^\s*(<p>)?\s*nothing( else)? stands out[^<]*(<\/p>)?\s*$/i.test(other)) other = '';
+    if (state.second === 'busy' && state.busy) other += '<p class="wait"><span class="dot"></span>Taking a second look for mistakes</p>';
     if (!own.length && !extra && !other) return state.busy ? '' : facts.parsed ? '<p class="quiet">The automatic checks found nothing here.</p>' : '';
     return `${own.length || extra ? `<ul class="risks">${own.join('')}${extra}</ul>` : ''}${other}`;
   }
@@ -138,6 +142,10 @@ export function createView(el, host) {
     if (state.error) return `<div class="note bad"><p>${esc(state.error)}</p><button class="link" data-do="again">Try again</button> <button class="link" data-do="ai">Choose another AI</button></div>`;
     if (state.noAi) return `<div class="note"><p>${mode === 'kid' ? 'The 10-year-old version needs an AI.' : 'This is what Loupe can tell on its own. Connect an AI for the full story.'}</p><button class="link" data-do="ai">Choose an AI</button></div>`;
     if (state.busy && !state.text) return `<div class="note wait" role="status"><span class="dot"></span>${state.ai ? `${esc(state.ai)} is reading the code` : 'Reading the code'}</div>`;
+    if (state.second === 'failed') return '<p class="where">The second look for mistakes did not work this time. The rest of the answer is complete.</p>';
+    const c = state.text && !state.busy && state.check, n = c ? c.lines + c.places + c.names : 0;
+    if (c?.wrong.length) return `<div class="note doubt"><p><b>Not found in the code.</b> The AI mentions ${c.wrong.length > 1 ? 'things' : 'something'} Loupe cannot find, so be careful with ${c.wrong.length > 1 ? 'those parts' : 'that part'}:</p><ul>${c.wrong.slice(0, 6).map((w) => `<li><code>${esc(w.what.replace(/`/g, ''))}</code>: ${esc(w.why)}</li>`).join('')}</ul></div>`;
+    if (n) return `<p class="where checked">Loupe looked up the ${n} line number${n > 1 ? 's' : ''} and names in this answer. All of them exist. Whether the story is right is still yours to judge.</p>`;
     return '';
   }
 

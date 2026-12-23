@@ -49,6 +49,8 @@ Loupe works out callers, tests, diagrams and common mistakes **without any AI**,
 
 Change it on the **AI and models** page: in VS Code, click the Loupe icon in the left bar, then **AI and models**; in the app, click the AI button. There you can pick the model (each shown with its version), paste a key, try it, add any service that speaks the OpenAI format (OpenAI, OpenRouter, Groq, LM Studio and so on), and tell the AI about yourself.
 
+**A small model is enough.** In a blind test on 36 functions with a planted mistake (8 open source projects Loupe had not been tuned on), Loupe with Haiku 5.5 pointed out 31, and with Sonnet 5.6 33. For small models Loupe looks at the code a second time with one job, finding mistakes. It also looks up every line number, file and name in the answer, and tells you when one does not exist. Details are in SPEC.md, section 11.
+
 **What is sent:** the code you selected, short pieces of its callers, the code it calls and its tests, and the start of the README. Things that look like passwords or keys are hidden first. Ollama keeps everything local. Answers are saved in `.loupe` in your home folder for 30 days, so asking twice is free.
 
 ## In Claude Code, Copilot and other assistants (MCP)

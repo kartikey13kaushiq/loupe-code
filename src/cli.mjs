@@ -50,7 +50,8 @@ async function main() {
     const provider = noAi ? null : await getProvider();
     if (!provider) return console.log(noAi ? '' : '\nNo AI is set up, so this is what Loupe can tell on its own.');
     console.log(`\n--- ${provider.label} ---\n`);
-    await e.explain({ ...t, mode, provider, onText: (x) => process.stdout.write(x) });
+    const done = await e.explain({ ...t, mode, provider, onText: (x) => process.stdout.write(x) });
+    if (done.check?.wrong.length) process.stdout.write(`\n\nLoupe could not find these in the code: ${done.check.wrong.map((w) => `${w.what} (${w.why})`).join('; ')}`);
     return console.log();
   }
   if (cmd === 'explore') {

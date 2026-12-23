@@ -1,4 +1,7 @@
 // One entry point for every surface (app, VS Code, MCP): facts first, AI words second.
+import { isSmall, loadConfig } from './ai.mjs';
+import { findings } from './probe.mjs';
+import { checkAnswer, mendPlaces } from './check.mjs';
 import { confirm } from './confirm.mjs';
 import { explore } from './explore.mjs';
 import { ways } from './ways.mjs';
@@ -12,7 +15,7 @@ import { describe, describeRange, statementAt } from './plain.mjs';
 import { buildFlow, buildFlowFromStatements, flowToMermaid, fitToMermaid } from './flow.mjs';
 import { findPitfalls, edgeCases } from './rules.mjs';
 import { review } from './review.mjs';
-import { buildPrompt, buildExplorePrompt, buildOverviewPrompt, MODES } from './prompt.mjs';
+import { buildHunt, buildPrompt, buildExplorePrompt, buildOverviewPrompt, MODES } from './prompt.mjs';
 import { cacheKey, readCache, writeCache } from './cache.mjs';
 
 export { MODES };
@@ -186,10 +189,27 @@ export class Engine {
   }
 
   /** Ask the AI. Calls onText with each new piece; returns the full text. */
-  async explain({ file, start, end, mode = 'simple', provider, onText, signal, fresh = false }) {
+  async explain({ file, start, end, mode = 'simple', provider, onText, onSecond, signal, fresh = false }) {
     if (!MODES[mode]) throw new Error(`Unknown mode "${mode}". Use one of: ${Object.keys(MODES).join(', ')}.`);
     const { facts, system, user } = await this.prompt(file, start, end, mode);
-    return { facts, ...(await ask(provider, system, user, { onText, signal, fresh })) };
+    const twice = this.looksTwice(facts, mode, provider), stop = new AbortController();
+    signal?.addEventListener('abort', () => stop.abort(), { once: true });
+    // Both run at the same time. If the second look fails, the answer is still complete without it.
+    const second = twice ? (() => { const h = buildHunt(this, facts); return ask(provider, h.system, h.user, { signal: stop.signal, fresh }).then((x) => mendPlaces(x.text, this.ws), () => null); })() : null;
+    let r; try { r = await ask(provider, system, user, { onText, signal, fresh }); } catch (e) { stop.abort(); throw e; }
+    const text = mendPlaces(r.text, this.ws);
+    if (second) onSecond?.();
+    const more = second && await second, found = more ? findings(more, text, facts) : [];
+    let check = null; try { check = checkAnswer(`${text}\n\n## Second look\n${found.map((x) => `L${x.line}: ${x.text}`).join('\n')}`, { file: facts.file, prompt: user, ws: this.ws }); } catch { /* the answer is still good to read */ }
+    return { facts, ...r, text, check, mended: text !== r.text, found, second: second ? more === null ? 'failed' : 'done' : null };
+  }
+
+  /** Small models miss slips while they explain, and find them when that is their only job. Large ones gain little. */
+  looksTwice(facts, mode, provider) {
+    const want = loadConfig().secondLook ?? 'auto';
+    if (want === 'never' || !/^(simple|all)$/.test(mode) || !facts.parsed || facts.isTestFile || facts.scope === 'line') return false;
+    const [a, b] = facts.scope === 'whole' ? [facts.symbol.start, facts.symbol.end] : [facts.start, facts.end];
+    return b - a >= 2 && b - a < 400 && facts.symbol?.kind !== 'class' && (want === 'always' || isSmall(provider));
   }
 
   async overview() {

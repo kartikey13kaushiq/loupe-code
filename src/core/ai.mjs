@@ -120,6 +120,8 @@ async function ollamaTags(cfg) {
 const ollamaModels = async (cfg) => (await ollamaTags(cfg)).map((m) => m.name);
 
 const ORDER = ['claude-code', 'copilot', 'codex', 'opencode', 'antigravity', 'anthropic', 'gemini', 'openai', 'ollama'];
+/** Fast, cheap models. "Auto" models and ones on this computer count too, since nobody knows how strong they are. */
+export const isSmall = (p) => /(?:^|[^a-z])(?:haiku|flash|mini|lite|nano|luna|small|tiny|free|fast|auto|mai-code|\d{1,2}b)(?![a-z])/i.test(`${p?.model ?? ''} ${p?.modelName ?? ''} ${p?.id === 'editor' ? p.label : ''}`) || p?.id === 'ollama';
 let found = null;
 const names = new Map(); // what each model is called, learnt from the lists
 
@@ -132,10 +134,11 @@ const good = (url) => { let u; try { u = new URL(url); } catch { /* below */ } i
 /** Everything the settings page shows. Keys never leave this file; the page only learns whether there is one. */
 export async function aiView(refresh = true, cfg = loadConfig()) {
   const cur = await getProvider(cfg), list = (await listProviders(cfg, refresh)).filter((p) => p.id !== 'openai' || cfg.openaiUrl);
-  return { list: list.map((p) => p.id === 'openai' ? { ...p, url: cfg.openaiUrl } : p), choice: cfg.provider ?? 'auto', notes: cfg.notes ?? '', current: cur && { id: cur.id, label: cur.label, model: cur.model, modelName: cur.modelName } };
+  return { list: list.map((p) => p.id === 'openai' ? { ...p, url: cfg.openaiUrl } : p), choice: cfg.provider ?? 'auto', notes: cfg.notes ?? '', secondLook: cfg.secondLook ?? 'auto', current: cur && { id: cur.id, label: cur.label, model: cur.model, modelName: cur.modelName } };
 }
 export async function aiSave(b) {
   const cfg = loadConfig(), patch = {}, keys = { anthropic: 'anthropicKey', gemini: 'geminiKey', openai: 'openaiKey' }, mine = own(cfg);
+  if (b.secondLook) { if (!['auto', 'always', 'never'].includes(b.secondLook)) throw new Error('Pick one of the three.'); patch.secondLook = b.secondLook; }
   if (b.notes !== undefined) patch.notes = String(b.notes).trim().slice(0, 1000);
   if (b.use) { if (!['auto', 'none'].includes(b.use) && !(await listProviders(cfg)).some((p) => p.id === b.use)) throw new Error('That AI is not in the list.'); patch.provider = b.use; }
   if (b.add) {
@@ -155,7 +158,7 @@ export async function aiSave(b) {
     if (b.key !== undefined && keys[b.id]) patch[keys[b.id]] = b.key;
     if (b.url && b.id === 'openai') { patch.openaiUrl = good(b.url); if (b.key === undefined && cfg.openaiUrl && new URL(patch.openaiUrl).origin !== new URL(cfg.openaiUrl).origin) patch.openaiKey = ''; }
   }
-  return aiView(!b.use, saveConfig(patch)); // only a change of settings can change what is ready
+  return aiView(!b.use && !b.secondLook && b.notes === undefined, saveConfig(patch)); // only a change of settings can change what is ready
 }
 export async function aiModels(id, cfg = loadConfig()) {
   const o = own(cfg).find((x) => x.id === id);

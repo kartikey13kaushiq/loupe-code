@@ -48,6 +48,7 @@ export async function renderAi(el, ask, { back, changed } = {}) {
         <label>Name<input name="label" placeholder="What to call it"></label><label>Address<input name="url" placeholder="https://" spellcheck="false"></label><label>Key<input name="key" type="password" autocomplete="off" placeholder="Leave empty if it needs none"></label><label>Model<input name="model" placeholder="You can pick this after saving" spellcheck="false"></label>
         <div class="ai-do"><button class="solid" type="submit">Add it</button><button class="link" type="button" data-a="noadd">Cancel</button></div></form>` : '<button class="ai-add" data-a="add">Add another AI</button>'}
       <ul class="ai-list"><li class="ai-row${v.choice === 'none' ? ' on' : ''}"><div class="ai-top"><button class="ai-pick" data-a="use" data-id="none" aria-pressed="${v.choice === 'none'}"><i></i><span><b>No AI</b><small>Only what Loupe works out itself</small></span></button></div></li></ul>
+      <section class="ai-second"><h3>Second look for mistakes</h3><p class="where">The AI reads the code once more, with one job: find what is wrong. Small models such as Haiku catch a few more mistakes this way. It costs one more question each time.</p><div class="ai-three" role="group" aria-label="Second look">${[['auto', 'For small models'], ['always', 'Always'], ['never', 'Never']].map(([k, t]) => `<button type="button" data-a="second" data-id="${k}" aria-pressed="${(v.secondLook ?? 'auto') === k}">${t}</button>`).join('')}</div></section>
       <form class="ai-form notes" data-id="notes"><h3>Tell it about you</h3><p class="where">Added to every explanation. For example: "I know Java well but am new to Python. Compare with Java."</p><textarea name="notes" rows="3" maxlength="1000">${esc(v.notes ?? '')}</textarea><div class="ai-do"><button class="solid" type="submit">Save</button></div></form>
       <p class="where">The code you select, and the code closely tied to it, is sent to the AI in use. Keys are kept as plain text in the .loupe folder of your home folder, and go only to their own service.</p>`;
     for (const [id, n, val] of keep) { const i = el.querySelector(`.ai-form[data-id="${CSS.escape(id)}"] [name=${n}]`); if (i) i.value = val; }
@@ -62,6 +63,7 @@ export async function renderAi(el, ask, { back, changed } = {}) {
     const a = b.dataset.a; if (!a) return;
     ev.stopPropagation();
     if (a === 'back') back();
+    if (a === 'second') save({ secondLook: id });
     if (a === 'use') save({ use: id });
     if (a === 'open') { open = open === id ? null : id; find = ''; adding = false; note = ''; draw(); }
     if (a === 'look') { try { v = await ask('view', { refresh: true }); note = v.list.find((p) => p.id === id)?.available ? '' : '<div class="note"><p>Still not found. If you just installed it, close this program fully and open it again.</p></div>'; draw(); } catch (e) { err(e); } }

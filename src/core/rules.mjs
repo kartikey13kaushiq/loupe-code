@@ -23,6 +23,16 @@ export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
     if (isLoop) loopDepth.push(n);
     if (cfg.functions.has(t) || cfg.lambdas.has(t)) loopDepth.push(null);
 
+    // A loop over many things whose last step always leaves it: only the first thing is ever looked at.
+    if (isLoop && !isTest && !/^(while|do)/.test(t) && !/^for\s*(\(\s*;\s*;\s*\)\s*)?\{/.test(n.text)) {
+      let b = field(n, 'body') ?? n.namedChildren.at(-1); while (b?.namedChildren.length === 1 && /statement_list|^block$/.test(b.namedChildren[0].type)) b = b.namedChildren[0];
+      const steps = b?.namedChildren.filter((k) => !/comment/.test(k.type)) ?? [], end = steps.at(-1), head = n.text.slice(0, Math.max(0, (b?.startIndex ?? n.startIndex) - n.startIndex));
+      const item = (/(?:for|foreach)\s*(?:await\s*)?\(?\s*(?:(?:const|let|var|final|auto|val)\s+)?\(?([\w$, ]+?)\)?\s+(?:in|of)\b/.exec(head) ?? /([\w$, ]+?)\s*(?::=|:|=)/.exec(head.replace(/^\s*(?:for|foreach)\s*\(?/, '')))?.[1].split(/[\s,]+/).filter((x) => /^\w+$/.test(x) && x !== '_') ?? [];
+      const leaves = end && (/^(return|break)/.test(end.type) || end.type === 'expression_statement' && /^return\b/.test(end.text));
+      const early = steps.slice(0, -1).some((k) => /\b(return|break|throw|raise)\b/.test(k.text)), one = /==\s*1\b/.test(n.parent?.parent?.text.slice(0, 80) ?? '') || /==\s*1\b/.test(n.parent?.text.slice(0, 80) ?? '') || /==\s*1\b/.test(n.parent?.parent?.parent?.text.slice(0, 80) ?? ''); // without an exit further up it is "take the first one", which is fine
+      if (leaves && early && !one && steps.length > 1 && /block|body|compound|statement_list/.test(b.type) && !/retry|retries|attempt|tries/i.test(head) && !/\bcontinue\b/.test(b.text) && !item.some((x) => new RegExp(`\\b${x}\\b`).test(end.text))) add(end, 'high', 'The loop never gets past its first item', `\`${oneLine(end.text, 40)}\` runs at the end of the first round, whatever happened, so the loop on line ${line(n)} never reaches the second item.`, 'Move it after the loop, or put it behind a condition.');
+    }
+
     if (/^(catch_clause|except_clause)$/.test(t)) {
       const body = field(n, 'body') ?? n.namedChildren.find((k) => /block/.test(k.type));
       const stmts = body?.namedChildren.filter((k) => !/comment/.test(k.type)) ?? [];
@@ -56,6 +66,12 @@ export function findPitfalls(root, text, langId, { ws, file, isTest } = {}) {
         const name = /(\w+)\s*=/.exec(n.text)?.[1];
         const body = enclosing(n, cfg)?.text ?? '';
         if (!new RegExp(`\\b${name}\\s*\\.\\s*close\\s*\\(|return\\s+${name}\\b`).test(body)) add(n, 'medium', 'Opened but never closed here', `\`${name}\` holds a file or stream open. If it is not closed, the program can run out of handles.`, 'Open it inside `try (...) { }` so Java closes it for you.');
+      }
+      // a.getId() != b.getId(), where getId gives an Integer and not an int.
+      if (t === 'binary_expression' && ws && /^(==|!=)$/.test(field(n, 'operator')?.text ?? '')) {
+        const kind = (x) => { if (x?.type !== 'method_invocation' || field(x, 'arguments')?.namedChildren.length) return null; const l = (ws.byName?.get(field(x, 'name')?.text) ?? []).filter((s) => s.kind !== 'class' && ws.files.get(s.file)?.lang === 'java'); const k = l.map((s) => /^(?:@\w+\s+)*(Integer|Long|Short|Double|Float|String|BigDecimal|UUID)$/.exec((s.returns ?? '').trim())?.[1]); return k.length && k.every((y) => y && y === k[0]) ? k[0] : null; };
+        const a = kind(field(n, 'left')), b = a && kind(field(n, 'right'));
+        if (a && b) add(n, 'high', `Two ${a} objects compared with ${field(n, 'operator').text}`, `This asks whether they are the same object, not the same value.${/Integer|Long|Short/.test(a) ? ' It seems to work for small numbers, because Java reuses those from -128 to 127, and then fails for larger ones.' : ''}`, 'Use `Objects.equals(a, b)`.');
       }
       if (t === 'field_declaration' && /@Autowired/.test(n.text)) add(n, 'low', 'Dependency injected straight into a field', 'It works, but the class cannot be built in a plain unit test, and missing dependencies only show up at run time.', 'Take it through the constructor instead.');
     }
