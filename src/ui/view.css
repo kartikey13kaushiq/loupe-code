@@ -1,0 +1,62 @@
+/* Explanation card, shared by the app and the VS Code panel */
+.view { display: flex; flex-direction: column; min-height: 0; color: var(--ink); background: var(--sheet); font: 400 15px/1.55 var(--read); }
+.view button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.view :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.v-head { padding: 14px 18px 10px; }
+.v-head h2 { margin: 0; font: 700 17px/1.3 var(--read); overflow-wrap: anywhere; }
+.v-head p { margin: 1px 0 0; color: var(--ink-2); font-size: 13.5px; }
+.v-modes { display: flex; padding: 0 18px; gap: 18px; border-bottom: 1px solid var(--rule); }
+.v-modes button { padding: 5px 0 7px; color: var(--ink-2); border-bottom: 3px solid transparent; margin-bottom: -1px; font-size: 14.5px; white-space: nowrap; }
+.v-modes button:hover { color: var(--ink); }
+.v-modes button[aria-pressed=true] { color: var(--ink); font-weight: 700; border-color: var(--brass); }
+.v-body { padding: 14px 18px 18px; overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+.v-body p { margin: 0 0 8px; max-width: 68ch; }
+.v-body ul, .v-body ol { margin: 0 0 8px; padding-left: 20px; max-width: 68ch; }
+.v-body li { margin: 0 0 5px; overflow-wrap: anywhere; }
+.v-body code { font: 400 .88em/1.4 var(--code); background: var(--tint); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+.v-body pre { overflow: auto; background: var(--tint); padding: 10px 12px; } .v-body pre code { background: none; padding: 0; }
+.lead { font-size: 17px; line-height: 1.5; }
+.lead p { margin-bottom: 4px; }
+.v-body section { margin-top: 18px; }
+.v-body h3 { margin: 0 0 5px; font: 700 15px/1.4 var(--read); }
+.v-body h4 { margin: 10px 0 3px; font: 700 13.5px/1.4 var(--read); color: var(--ink-2); }
+.v-body h2.part { margin: 26px 0 -8px; padding-top: 14px; border-top: 1px solid var(--rule); font: 700 18px/1.3 var(--read); }
+.view .link { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 35%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.view .link:hover { text-decoration-color: currentColor; }
+.where, .quiet { color: var(--ink-2); font-size: 13.5px; }
+.none { font-weight: 700; color: var(--medium); }
+.badref { text-decoration: line-through; color: var(--ink-2); }
+.risks { list-style: none; padding: 0 !important; }
+.risks .risk { border-left: 4px solid var(--low); padding: 1px 0 1px 12px; margin: 0 0 13px; }
+.risk p { margin: 2px 0 0; } .risk .fix { color: var(--ink-2); }
+.risk .note-ai { margin-top: 5px; }
+.risk b { color: var(--low); } .risk.high { border-color: var(--high) !important; } .risk.high b { color: var(--high); }
+.risk.medium { border-color: var(--medium) !important; } .risk.medium b { color: var(--medium); }
+.proof { color: var(--ink-2); font-size: 13px; }
+.proof::before { content: "("; } .proof::after { content: ")"; }
+.note { margin-top: 16px; padding: 10px 12px; background: var(--tint); font-size: 14.5px; } .note p { margin: 0 0 4px; } .note .link { margin-right: 14px; }
+.note.bad { box-shadow: inset 4px 0 0 var(--high); }
+.wait { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.dot { width: 14px; height: 14px; border: 2px solid var(--brass); border-radius: 50%; animation: focus 1.2s ease-in-out infinite alternate; }
+@keyframes focus { from { transform: scale(.55); } to { transform: scale(1); } }
+.v-foot { display: flex; align-items: center; gap: 14px; padding: 9px 18px; border-top: 1px solid var(--rule); font-size: 14px; }
+.v-foot .where { font-size: 12.5px; line-height: 1.35; }
+.view .solid { background: var(--ink); color: var(--sheet); padding: 5px 14px; border-radius: 4px; font-weight: 700; white-space: nowrap; }
+.view .v-foot .link { white-space: nowrap; }
+.under { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+figure.pic { margin: 4px 0 6px; position: relative; border: 1px solid var(--rule); background: var(--sheet); }
+.pic .canvas { overflow: auto; max-height: 440px; padding: 10px; }
+.pic svg { display: block; margin: 0 auto; max-height: none; }
+.pic .grow { position: absolute; right: 8px; top: 5px; background: var(--sheet); padding: 1px 6px; font-size: 13.5px; }
+.pic.big { position: fixed; inset: 16px; z-index: 50; margin: 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); } .pic.big .canvas { max-height: none; height: 100%; box-sizing: border-box; }
+.pic.big .grow { font-size: 0; } .pic.big .grow::after { content: "Close"; font-size: 14px; }
+.pic svg { font-size: 14px !important; line-height: 1.5; } .pic :is(.nodeLabel, .edgeLabel) :is(p, span) { font-size: 14px; line-height: 1.5; } .pic foreignObject { overflow: visible; }
+.pic .node .label, .pic .nodeLabel, .pic .edgeLabel { color: var(--ink) !important; }
+.pic .nodeLabel p, .pic .edgeLabel p { max-width: none; margin: 0; }
+.pic .nodeLabel small { color: var(--ink-2); }
+.pic .node.ask :is(polygon, rect, path) { fill: var(--ask) !important; }
+.pic .node.good :is(rect, path, polygon) { fill: var(--good-tint) !important; }
+.pic .node.bad :is(rect, path, polygon) { fill: var(--bad-tint) !important; }
+.pic .node.risk :is(rect, path, polygon) { stroke: var(--high) !important; stroke-width: 2.5px !important; }
+.pic .node.sel :is(rect, path, polygon) { stroke: var(--brass) !important; stroke-width: 3.5px !important; }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }

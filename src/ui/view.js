@@ -1,0 +1,194 @@
+// The explanation card. The app's popup and the VS Code panel both use this file.
+import { parseSections, renderMd, esc } from './md.js';
+
+export const MODE_NAMES = { simple: 'Simple', kid: '10-year-old', diagram: 'Diagram', all: 'All' };
+const LEVEL = { high: 'Serious', medium: 'Worth fixing', low: 'Minor' };
+
+/** host: { explain(req, onEvent) -> stop, goto(file, start, end), copy(text), chooseAi() } */
+export function createView(el, host) {
+  let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0;
+  function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false }; }
+
+  el.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-do],[data-line],[data-file]');
+    if (!b) return;
+    if (b.dataset.file) return host.goto(b.dataset.file, +b.dataset.at, +(b.dataset.to || b.dataset.at));
+    if (b.dataset.line) return host.goto(facts?.file, +b.dataset.line, +(b.dataset.to || b.dataset.line));
+    const act = b.dataset.do;
+    if (act === 'mode') { mode = b.dataset.mode; host.onMode?.(mode); start(); }
+    if (act === 'again') start(true);
+    if (act === 'ai') host.chooseAi();
+    if (act === 'stop') { stop?.(); state.busy = false; render(); }
+    if (act === 'labels') { labelsPlain = !labelsPlain; drawn = ''; render(); }
+    if (act === 'copy') Promise.resolve(host.copy(asText())).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1400); }, () => { b.textContent = 'Could not copy'; });
+    if (act === 'big') b.closest('figure').classList.toggle('big');
+  });
+  el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { const f = el.querySelector('figure.big'); if (f) { f.classList.remove('big'); ev.stopPropagation(); } } });
+
+  function start(again = false) {
+    stop?.();
+    const id = ++run;
+    state = { ...fresh(), busy: true };
+    drawn = '';
+    el.querySelectorAll('figure').forEach((f) => f.remove());
+    render();
+    stop = host.explain({ file: facts.file, start: facts.start, end: facts.end, mode, fresh: again }, (e) => {
+      if (id !== run) return;
+      if (e.ai) state.ai = e.ai;
+      if (e.t) state.text += e.t;
+      if (e.noAi) { state.noAi = true; state.busy = false; }
+      if (e.error) { state.error = e.error; state.busy = false; }
+      if (e.done) { state.busy = false; state.cached = e.cached; }
+      schedule();
+    });
+  }
+  let queued = false;
+  function schedule() { if (queued) return; queued = true; setTimeout(() => { queued = false; render(); }, 60); }
+
+  const md = (t) => renderMd(t, { total: facts.total });
+  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
+  const few = (list, n, title, total = list.length) => list.length ? `<div class="fact"><h4>${title}</h4><ul>${list.slice(0, n).map(place).join('')}</ul>${list.length > n ? `<details><summary>${total - n} more</summary><ul>${list.slice(n).map(place).join('')}</ul></details>` : ''}</div>` : '';
+
+  function sections() {
+    const s = parseSections(state.text), f = facts, out = [];
+    const add = (id, title, html) => html && out.push(`<section data-id="${id}"><h3>${title}</h3>${html}</section>`);
+    const lead = s['in short'] ? md(s['in short']) : f.plain ? md(f.plain) : f.parsed ? '' : `<p>${esc(f.language)} is not a language Loupe can check on its own, so this explanation relies on the AI.</p>`;
+    const simple = mode === 'simple' || mode === 'all';
+    if (mode !== 'kid' && lead) out.push(`<div class="lead">${lead}</div>`);
+    if (mode === 'kid' && !state.text && f.plain) out.push(`<div class="lead">${md(f.plain)}</div>`);
+
+    if (mode === 'diagram') pictures(s);
+    if (simple) {
+      add('does', 'What it does', s['what it does'] && md(s['what it does']));
+      const names = (l) => l.map((n) => `<button class="link" data-line="${n.line}"><code>${esc(n.name)}</code></button> <span class="where">line ${n.line}</span>`).join(', ');
+      const flow = [f.needs.length ? `<p class="flowline">Uses ${names(f.needs)} from above.</p>` : '', f.changes.length ? `<p class="flowline">Sets ${names(f.changes)}, used further down.</p>` : ''].join('');
+      const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.symbol.isTest && f.symbol.kind !== 'class' ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
+      add('fits', 'How it fits', [s['how it fits'] && md(s['how it fits']), flow, few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, few(f.calls, 4, 'Relies on')].filter(Boolean).join(''));
+      add('idea', 'The idea behind it', s['the idea behind it'] && md(s['the idea behind it']));
+      add('risks', 'Watch out', risks(s['watch out']));
+      add('tests', 'Tests', tests(s.tests));
+    }
+    if (mode === 'all' && (s['imagine this'] || s['what happens'])) out.push('<h2 class="part">For a 10-year-old</h2>');
+    if (mode === 'kid' || mode === 'all') {
+      add('imagine', 'Imagine this', s['imagine this'] && md(s['imagine this']));
+      add('happens', 'What happens', s['what happens'] && md(s['what happens']));
+      add('wrong', 'What could go wrong', s['what could go wrong'] && md(s['what could go wrong']));
+    }
+    if (mode === 'all') { out.push('<h2 class="part">As a picture</h2>'); pictures(s); }
+
+    function pictures(sec) {
+      const flow = f.diagrams.flow, own = /```mermaid\s*([^]*?)```/.exec(sec.picture ?? '')?.[1];
+      if (flow || own) out.push(`<section data-id="flow"><h3>How it runs</h3><div class="slot" data-slot="flow"></div>${flow ? `<p class="under">${flow && sec.labels ? `<button class="link" data-do="labels">${labelsPlain ? 'Show the code in the boxes' : 'Show plain words in the boxes'}</button>` : ''}<span class="where">Drawn from the code itself.${f.flow?.truncated ? ' Long function: the last steps are left out.' : ''}</span></p>` : '<p class="under"><span class="where">Drawn by the AI.</span></p>'}</section>`);
+      add('reading', 'Reading the picture', sec['reading the picture'] && md(sec['reading the picture']));
+      if (f.diagrams.fit) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="fit"></div></section>');
+      if (!flow && !own && !f.diagrams.fit && !state.busy) out.push('<p class="quiet">There is nothing to draw for this selection. Select a whole function.</p>');
+    }
+    return out.join('');
+  }
+
+  function risks(ai) {
+    const notes = new Map();
+    const item = (p) => `<li class="risk ${p.severity}"><div><b>${LEVEL[p.severity]}</b> <button class="link" data-line="${p.line}">line ${p.line}</button> <span class="proof">confirmed by a check</span></div><p><strong>${md1(p.title)}.</strong> ${md1(p.why)}</p><p class="fix">${md1(p.fix)}</p>${notes.has(p) ? `<p class="note-ai"><span class="where">In this code, says the AI:</span> ${md1(notes.get(p))}</p>` : ''}</li>`;
+    let extra = '', other = '';
+    if (ai) {
+      const rest = [];
+      for (const l of ai.split('\n')) {
+        const m = /^\s*[-*]\s*\**\[?(high|medium|low)\]?\**:?\s*(.+)$/i.exec(l);
+        // A remark about something the checks already found goes with that finding, not beside it.
+        const at = m && /^\W*L(\d+)(?:\s?[-–]\s?L?(\d+))?\W*/.exec(m[2]);
+        const same = at && facts.pitfalls.find((p) => p.line >= +at[1] && p.line <= +(at[2] ?? at[1]) && !notes.has(p));
+        if (same) notes.set(same, m[2].slice(at[0].length));
+        else if (m) extra += `<li class="risk ${m[1].toLowerCase()}"><div><b>${LEVEL[m[1].toLowerCase()]}</b> <span class="proof">the AI's view</span></div><p>${md1(m[2])}</p></li>`; else rest.push(l);
+      }
+      if (!((facts.pitfalls.length || extra) && /^\s*nothing stands out/i.test(rest.join('\n')))) other = md(rest.join('\n').trim());
+    }
+    const own = facts.pitfalls.map(item);
+    if (!own.length && !extra && !other) return state.busy ? '' : facts.parsed ? '<p class="quiet">The automatic checks found nothing here.</p>' : '';
+    return `${own.length || extra ? `<ul class="risks">${own.join('')}${extra}</ul>` : ''}${other}`;
+  }
+  const md1 = (t) => renderMd(t, { total: facts.total, inline: true });
+
+  function tests(ai) {
+    const f = facts;
+    if (!f.symbol || f.symbol.kind === 'class' && !f.tests.length || f.isTestFile) return ai ? md(ai) : '';
+    const list = f.tests.map((t) => `<li><button class="link" data-file="${esc(t.file)}" data-at="${t.line}">${esc(t.name)}</button> <span class="where">${t.inputs.length ? `tries <code>${esc(t.inputs[0])}</code>${t.inputs.length > 1 ? ` and ${t.inputs.length - 1} more` : ''}` : `reaches it through ${esc(t.via.join(', '))}`}</span></li>`);
+    const have = list.length ? `<ul>${list.slice(0, 5).join('')}</ul>${f.testsTotal > 5 ? `<details><summary>${f.testsTotal - 5} more</summary><ul>${list.slice(5).join('')}</ul></details>` : ''}` : '<p class="none">No test in this codebase reaches this code.</p>';
+    const tryIt = !ai && f.edgeCases.length ? `<h4>Try to break it with</h4><ul>${f.edgeCases.map((e) => `<li><code>${esc(e.input)}</code>: ${esc(e.try)}. <span class="where">${esc(e.why)}</span></li>`).join('')}</ul>` : '';
+    return have + (ai ? md(ai) : '') + tryIt;
+  }
+
+  function status() {
+    if (state.error) return `<div class="note bad"><p>${esc(state.error)}</p><button class="link" data-do="again">Try again</button> <button class="link" data-do="ai">Choose another AI</button></div>`;
+    if (state.noAi) return `<div class="note"><p>${mode === 'kid' ? 'The 10-year-old version needs an AI.' : 'This is what Loupe can tell on its own. Connect an AI for the full story.'}</p><button class="link" data-do="ai">Choose an AI</button></div>`;
+    if (state.busy && !state.text) return `<div class="note wait" role="status"><span class="dot"></span>${state.ai ? `${esc(state.ai)} is reading the code` : 'Reading the code'}</div>`;
+    return '';
+  }
+
+  function render() {
+    if (!facts) return;
+    const f = facts;
+    const where = f.scope === 'whole' ? `lines ${f.symbol.start} to ${f.symbol.end}` : f.start === f.end ? `line ${f.start}` : `lines ${f.start} to ${f.end}`;
+    const title = f.symbol ? esc(f.symbol.name) : esc(f.file.split('/').pop());
+    if (!el.querySelector('.v-body')) el.innerHTML = '<header class="v-head"><h2></h2><p></p></header><div class="v-modes" role="group" aria-label="How to explain it"></div><div class="v-body" tabindex="-1"></div><footer class="v-foot"></footer>';
+    set('.v-head h2', title);
+    set('.v-head p', f.scope === 'whole' ? where : f.symbol ? `${where}, inside it` : where);
+    set('.v-modes', Object.entries(MODE_NAMES).map(([k, n]) => `<button data-do="mode" data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join(''));
+    // Keep drawn pictures alive while text streams in around them.
+    const keep = {};
+    el.querySelectorAll('.slot').forEach((s) => { if (s.firstChild) keep[s.dataset.slot] = s.firstChild; });
+    const body = el.querySelector('.v-body'), top = body.scrollTop;
+    body.innerHTML = sections() + status();
+    el.querySelectorAll('.slot').forEach((s) => { if (keep[s.dataset.slot]) s.append(keep[s.dataset.slot]); });
+    body.scrollTop = top;
+    set('.v-foot', `<button class="solid" data-do="copy">Copy</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
+    if (mode === 'diagram' || mode === 'all') draw();
+  }
+  function set(q, html) { const n = el.querySelector(q); if (n.__h !== html) { n.innerHTML = html; n.__h = html; } }
+
+  function labels() {
+    const s = parseSections(state.text).labels, map = {};
+    if (s && !state.busy) for (const m of s.matchAll(/^\W*(N\d+)\W*[:.]\s*(.+)$/gm)) map[m[1]] = m[2].replace(/[*`"]/g, '').trim();
+    return map;
+  }
+
+  async function draw() {
+    const f = facts, id = run, map = labelsPlain ? labels() : {};
+    const own = !state.busy && /```mermaid\s*([^]*?)```/.exec(parseSections(state.text).picture ?? '')?.[1];
+    const want = JSON.stringify([f.file, f.start, f.end, map, own]);
+    if (want === drawn) return;
+    drawn = want;
+    const { drawInto } = await import('./draw.js');
+    if (id !== run) return;
+    const flow = f.diagrams.flow ? relabel(f.diagrams.flow, map) : own;
+    const slot = (n) => () => el.querySelector(`[data-slot="${n}"]`);
+    if (flow) await drawInto(slot('flow'), flow, 'How this code runs, step by step', (n) => { const box = f.flow?.nodes.find((x) => x.id === n); if (box?.line) host.goto(f.file, box.line, box.end); }, !f.diagrams.flow);
+    if (f.diagrams.fit && id === run) await drawInto(slot('fit'), f.diagrams.fit, 'What uses this code and what it relies on');
+  }
+
+  function asText() {
+    const f = facts, s = parseSections(state.text), o = [];
+    const where = f.scope === 'whole' ? `${f.symbol.start}-${f.symbol.end}` : f.start === f.end ? f.start : `${f.start}-${f.end}`;
+    o.push(`# ${f.symbol?.name ?? f.file.split('/').pop()}`, `${f.file}:${where}`);
+    if (!s['in short'] && f.plain) o.push(f.plain);
+    for (const [t, b] of Object.entries(s)) if (!['labels', 'picture'].includes(t)) o.push(`## ${t[0].toUpperCase()}${t.slice(1)}\n${b}`);
+    if (mode !== 'kid') {
+      if (f.pitfalls.length) o.push(`## Confirmed by checks\n${f.pitfalls.map((p) => `- [${p.severity}] line ${p.line}: ${p.title}. ${p.why} ${p.fix}`).join('\n')}`);
+      if (f.calledBy.length) o.push(`## Used by\n${f.calledBy.map((c) => `- ${c.name} (${c.file}:${c.line})`).join('\n')}`);
+      if (f.symbol && !f.isTestFile) o.push(`## Tests found\n${f.tests.map((t) => `- ${t.name} (${t.file}:${t.line})`).join('\n') || 'None.'}`);
+      if (!s.tests && f.edgeCases.length) o.push(`## Try to break it with\n${f.edgeCases.map((e) => `- ${e.input}: ${e.try} (${e.why})`).join('\n')}`);
+    }
+    if ((mode === 'diagram' || mode === 'all') && f.diagrams.flow) o.push(`## Picture\n\`\`\`mermaid\n${relabel(f.diagrams.flow, labelsPlain ? labels() : {})}\n\`\`\``);
+    return o.join('\n\n');
+  }
+
+  return {
+    show(f, m) { facts = f; if (m) mode = m; el.querySelector('.v-body')?.scrollTo(0, 0); start(); },
+    close() { stop?.(); run++; facts = null; },
+    get facts() { return facts; }, get mode() { return mode; }, asText,
+  };
+}
+
+/** Swap the text inside the boxes for plain words. The shape and arrows stay as they are in the code. */
+export function relabel(src, map) {
+  return src.replace(/^( {2}(N\d+)(?:\(\[|\{\{|\[\[|\[)")([^]*?)("(?:\]\)|\}\}|\]\]|\]))$/gm, (all, a, id, old, z) => map[id] ? a + map[id].replace(/&/g, '&amp;').replace(/#/g, '&num;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + z : all);
+}

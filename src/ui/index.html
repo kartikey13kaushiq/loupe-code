@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loupe</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="bar">
+  <h1><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="var(--brass)" stroke-width="2.8"/><path d="M15.4 15.4 21.5 21.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>Loupe</h1>
+  <button id="folder" class="folder"></button>
+  <nav>
+    <button id="b-overview">Whole project</button>
+    <button id="b-review">What changed</button>
+    <button id="b-paste">Paste code</button>
+  </nav>
+  <label class="switch"><input type="checkbox" id="lens-on" checked> Magnifying glass</label>
+  <button id="b-ai">Choose an AI</button>
+</header>
+<main>
+  <aside id="side" aria-label="Files">
+    <div id="files-pane"><input id="search" type="search" placeholder="Find a file" aria-label="Find a file"><div id="tree" role="tree"></div></div>
+    <div id="review-pane" hidden></div>
+  </aside>
+  <section id="stage">
+    <div id="where"></div>
+    <div id="code" tabindex="0" aria-label="Code. Use the arrow keys to move, Shift to select more lines, Enter to explain."></div>
+    <div id="page" hidden></div>
+  </section>
+  <div id="card" class="view" role="dialog" aria-label="Explanation" hidden></div>
+</main>
+<div id="lens" aria-hidden="true" hidden><div id="glass"><div id="glass-in"></div></div><div id="lens-say"></div></div>
+
+<dialog id="d-open"><form method="dialog"><h2>Open a folder</h2>
+  <label for="path">Paste the folder's path</label><input id="path" autocomplete="off" spellcheck="false" placeholder="C:\projects\my-app">
+  <p class="err" role="alert"></p><div id="recent"></div>
+  <div class="row"><button class="solid" id="do-open" value="ok">Open folder</button><button value="cancel" formnovalidate>Cancel</button></div></form></dialog>
+
+<dialog id="d-paste"><form method="dialog"><h2>Paste code</h2>
+  <label for="paste-text">Any code, from a chat, an email or anywhere else</label><textarea id="paste-text" spellcheck="false"></textarea>
+  <label for="paste-lang">Language</label><select id="paste-lang"><option value="">Work it out</option><option value="java">Java</option><option value="python">Python</option><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option><option value="tsx">React</option><option value="csharp">C#</option><option value="go">Go</option><option value="php">PHP</option><option value="rust">Rust</option><option value="ruby">Ruby</option><option value="cpp">C or C++</option></select>
+  <p class="err" role="alert"></p>
+  <div class="row"><button class="solid" id="do-paste" value="ok">Explain this code</button><button value="cancel" formnovalidate>Cancel</button></div></form></dialog>
+
+<dialog id="d-ai"><form method="dialog"><h2>Choose an AI</h2>
+  <p>Loupe works out callers, tests, diagrams and common mistakes by itself. The AI adds the plain-English story. The code you select, plus the code closely tied to it, is sent to the one you choose.</p>
+  <div id="ai-list"></div><div id="ai-more"></div>
+  <p class="err" role="alert"></p>
+  <div class="row"><button class="solid" id="do-ai" value="ok">Use this AI</button><button value="cancel" formnovalidate>Cancel</button></div></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
