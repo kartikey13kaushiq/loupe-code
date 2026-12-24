@@ -14,7 +14,8 @@ First public release.
 - With nothing selected, Loupe explains the function around the line, not the line alone.
 
 ### Added
-- Automatic tests on every push, a list of the open source parts Loupe is built on, and this changelog.
+- Releases are built and signed by GitHub, with checksums and a list of every package used. `SECURITY.md` tells how to check a download and report a problem.
+- Automatic tests and security scans on every push, a list of the open source parts Loupe is built on, and this changelog.
 - A check that the extension starts and that every command in its menus exists.
 
 ## [1.7.1] - 2026-12-24

@@ -19,6 +19,6 @@ npm run package   # makes loupe.vsix
 
 ## Making a release
 
-1. Change the version in `package.json` and `package-lock.json`, and describe the changes in `CHANGELOG.md`.
+1. Run `npm version 1.8.1 --no-git-tag-version` (with the new number), and describe the changes in `CHANGELOG.md`.
 2. Run `node scripts/notices.mjs` if the dependencies changed.
 3. Push a tag such as `v1.8.1`. GitHub builds, tests and publishes the release by itself.
