@@ -11,7 +11,8 @@ export function shown(prompt) {
     if (m) { if (mine) s.add(+m[1]); } else if (/^### /.test(l)) mine = true; else if (/^(Caller|Called:|May be called:|Changes the same state:|Test) .*, \S+$/.test(l)) mine = l.endsWith(`, ${file}`);
   }
   for (const m of prompt.matchAll(/([\w@.+/-]+):(\d+)/g)) if (m[1] === file) s.add(+m[2]);
-  for (const m of /where they change it: .*/.exec(prompt)?.[0].matchAll(/\bL(\d+)/g) ?? []) s.add(+m[1]);
+  const moved = /where they change it: .*/.exec(prompt)?.[0] ?? '';
+  for (const m of moved.matchAll(/\bL(\d+)/g)) s.add(+m[1]);
   return s;
 }
 
