@@ -24,4 +24,7 @@ jobs:
           zip -qr "loupe-${GITHUB_REF_NAME#v}.zip" loupe
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" loupe.vsix "loupe-${GITHUB_REF_NAME#v}.zip" --title "Loupe ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Loupe ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release edit "$GITHUB_REF_NAME" --title "Loupe ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" loupe.vsix "loupe-${GITHUB_REF_NAME#v}.zip" --clobber

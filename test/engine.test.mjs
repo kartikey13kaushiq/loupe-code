@@ -134,7 +134,8 @@ test('prompt has the evidence and hides secrets', async () => {
 test('files outside the folder are refused', async () => {
   for (const p of ['../../package.json', '/etc/passwd', '..\\x']) await assert.rejects(e.facts(p, 1), /outside|not found/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-link-'));
-  fs.symlinkSync('/etc/hosts', path.join(dir, 'a.py'));
+  const other = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-other-')), 'b.py'); fs.writeFileSync(other, 'x = 1\n');
+  fs.symlinkSync(other, path.join(dir, 'a.py'));
   await assert.rejects((await new Engine(dir).open()).facts('a.py', 1), /outside/);
 });
 

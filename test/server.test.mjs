@@ -119,7 +119,7 @@ test('MCP: tools answer with facts and a format, and errors are readable', async
 });
 
 test('command line', () => {
-  const run = (...a) => execFileSync(process.execPath, [bin, ...a], { cwd: root, env: cleanEnv, encoding: 'utf8' });
+  const run = (...a) => execFileSync(process.execPath, [bin, ...a], { cwd: root, env: { ...cleanEnv, LOUPE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-cli-')) }, encoding: 'utf8' });
   assert.match(run('explain', 'shop/pricing.py:10'), /in total[^]*checkout[^]*shared between calls/);
   assert.match(run('explain', 'shop/pricing.py:10-20', '--mode', 'diagram', '--no-ai'), /flowchart TD/);
   assert.match(run('--help'), /loupe review/);
