@@ -16,7 +16,7 @@ const view = createView(card, {
   copy: async (text) => vscode.postMessage({ type: 'copy', text }),
   goto: (file, start, end) => vscode.postMessage({ type: 'goto', file, start, end }),
   inspect: (file, line, h) => inspect(file, line, h), callers: (file, line) => get('callers', { file, line }), starters: (body) => get('starters', body), docs: (file, line, name) => get('docs', { file, line, name }),
-  chat: ask, handover: (text) => vscode.postMessage({ type: 'handover', text }),
+  chat: ask, popOut: (facts, about) => vscode.postMessage({ type: 'chat', facts, about, root }),
   walk: (w) => vscode.postMessage({ type: 'walk', at: w }),
   chooseAi: () => settings(),
   onMode: (mode) => vscode.postMessage({ type: 'mode', mode }),
@@ -46,8 +46,7 @@ addEventListener('message', ({ data: m }) => {
   if (m.root) root = m.root;
   // A step back is already on the path; anything opened in the editor starts a new branch.
   const via = m.how ?? null;
-  if (m.type === 'show') { show(card); view.show(m.facts, m.mode, { wait: m.ask ? null : m.moved ? 900 : 0 }); if (!m.back) trail.visit(stopOf(m.facts, root), via); if (m.ask) view.ask(m.ask); }
-  if (m.type === 'ask' && view.facts) { show(card); view.ask(m.ask); }
+  if (m.type === 'show') { show(card); view.show(m.facts, m.mode, { wait: m.moved ? 900 : 0 }); if (!m.back) trail.visit(stopOf(m.facts, root), via); }
   if (m.type === 'trail') trail.load(m.data);
   if (m.type === 'explore' && !m.back) trail.visit(placeOf(m.view, root), via);
   if (m.type === 'overview' && !m.back) trail.visit(homeOf(root), via);

@@ -14,7 +14,7 @@ const wordsIn = (t) => (t.match(/[A-Z]?[a-z]+|[A-Z]+|\d+/g) ?? []).length;
 /** Milliseconds to read one box before moving on. */
 export const dwell = (n, answers = 1) => { const t = 1500 + wordsIn(n.text) * 330; return answers > 1 ? Math.min(9500, Math.max(4200, t + 1400)) : answers ? Math.min(8000, Math.max(2300, t)) : Math.min(8000, Math.max(3600, t)); };
 
-export function createWalk(flow, { ways, shape, at }) {
+export function createWalk(flow, { ways, shape, at, ask, code }) {
   const nodes = new Map(flow.nodes.map((n) => [n.id, n])), outs = new Map(flow.nodes.map((n) => [n.id, []]));
   for (const e of flow.edges) outs.get(e.from)?.push(e);
   const first = flow.nodes.find((n) => n.kind === 'start') ?? flow.nodes[0];
@@ -33,8 +33,8 @@ export function createWalk(flow, { ways, shape, at }) {
   top.className = 'walk top';
   top.innerHTML = `<div class="walk-now" aria-live="polite"></div><div class="walk-left"></div><div class="walk-pick"></div>
     <div class="walk-bar"><button data-w="play" class="walk-play"></button><button data-w="back" title="One step back (left arrow)">${pic('back')}<span>Back</span></button><button data-w="step" title="One step on (right arrow)"><span>Step</span>${pic('step')}</button><button data-w="again" title="Start again">${pic('again')}<span>Restart</span></button><span class="walk-pace" role="group" aria-label="Speed of Play">${Object.keys(PACE).map((p) => `<button data-p="${p}">${p[0].toUpperCase()}${p.slice(1)}</button>`).join('')}</span></div>`;
-  ui.innerHTML = `<div class="walk-ends"></div>${shape ? '<div class="walk-shape" title="The shape of the code. Click a bar to go there."></div>' : ''}
-    <p class="where">You choose the answers. Loupe follows the chart and does not run your code.</p>`;
+  ui.innerHTML = `<div class="walk-ends"></div>${shape?.lines.length > 9 ? '<div class="walk-shape" title="The shape of the code. Click a bar to go there."></div>' : ''}
+    <p class="where">Click a box for its code, or a yes or no to go that way. Drag to move, Ctrl and wheel to zoom. Loupe follows the chart and does not run your code.</p>`;
   const $ = (q) => top.querySelector(q) ?? ui.querySelector(q);
   for (const part of [top, ui]) part.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-w],[data-p],[data-r],[data-e],[data-end],[data-l]');
@@ -53,8 +53,10 @@ export function createWalk(flow, { ways, shape, at }) {
   const lineOf = (e) => fig?.querySelector(`path[data-e="${e.from}-${e.to}-${outs.get(e.from).filter((x) => x.to === e.to).indexOf(e)}"]`) ?? fig?.querySelector(`path[data-e^="${e.from}-${e.to}-"]`);
   function attach(f) {
     fig = f;
-    for (const g of f.querySelectorAll('g.node')) { const m = /(?:^|-)(N\d+)(?:-|$)/.exec(g.dataset.id ?? g.id); if (m) { g.dataset.n = m[1]; g.style.cursor = 'pointer'; g.addEventListener('click', () => { pause(); reachNode(m[1]); }); } }
+    for (const g of f.querySelectorAll('g.node')) { const m = /(?:^|-)(N\d+)(?:-|$)/.exec(g.dataset.id ?? g.id); if (m) { g.dataset.n = m[1]; g.style.cursor = 'pointer'; touchable(g, m[1]); } }
     for (const e of f.querySelectorAll('.edgePaths > *')) { const m = /(N\d+)_(N\d+)_(\d+)$/.exec(e.dataset.id || e.id || ''), p = e.matches('path') ? e : e.querySelector('path'); if (m && p) p.dataset.e = `${m[1]}-${m[2]}-${m[3]}`; }
+    answers(f);
+    f.addEventListener('moved', () => { shut(); });
     const root = f.querySelector('.edgePaths')?.parentNode;
     if (root) {
       token = document.createElementNS(NS, 'g'); token.setAttribute('class', 'walk-lens');
@@ -66,6 +68,41 @@ export function createWalk(flow, { ways, shape, at }) {
     requestAnimationFrame(() => follow(here().id, false));
     f.addEventListener('keydown', keys);
     paint(true);
+  }
+  /* ---------- the mouse: point at a box to see what is around it, click it for its code ---------- */
+  let card = null;
+  const shut = () => { card?.remove(); card = null; for (const g of fig?.querySelectorAll('.node.open') ?? []) g.classList.remove('open'); };
+  function touchable(g, id) {
+    const n = nodes.get(id); if (!n) return;
+    g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', `${say(n)}${n.line ? `, line ${n.line}` : ''}`);
+    const near = (on) => { fig.classList.toggle('pointing', on); g.classList.toggle('near', on); for (const e of flow.edges) if (e.from === id || e.to === id) { lineOf(e)?.classList.toggle(e.from === id ? 'goes' : 'comes', on); box(e.from === id ? e.to : e.from)?.classList.toggle('near', on); } };
+    g.addEventListener('mouseenter', () => near(true)); g.addEventListener('mouseleave', () => near(false));
+    g.addEventListener('click', (e) => { e.stopPropagation(); pause(); g.classList.contains('open') ? shut() : show(g, n); });
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pause(); show(g, n); } });
+  }
+  const KIND = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Way out', fail: 'Way out, with an error', try: 'Try', catch: 'It failed', step: 'Step' };
+  function show(g, n) {
+    shut(); g.classList.add('open');
+    const l = outs.get(n.id), src = n.line ? code?.(n.line, n.kind === 'start' ? n.line : n.end ?? n.line) : '', plate = fig.querySelector('.plate');
+    card = document.createElement('div'); card.className = 'box-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', say(n));
+    card.innerHTML = `<header><b>${KIND[n.kind] ?? 'Step'}${n.line ? `, line ${n.line}${n.end > n.line && n.kind !== 'start' ? ` to ${n.end}` : ''}` : ''}</b><button class="link" data-b="x">Close</button></header>${src ? `<pre><code>${esc(src)}</code></pre>` : `<p>${esc(say(n))}</p>`}${l.length > 1 ? `<p class="next">Then: ${l.map((e, i) => `<button class="link" data-b="to" data-i="${i}">${esc(name(e, l))}</button>`).join(' or ')}</p>` : ''}<footer><button class="solid" data-b="walk">Show the way here</button>${ask && n.line ? '<button class="link" data-b="ask">Ask about it</button>' : ''}</footer>`;
+    card.addEventListener('click', (e) => { const b = e.target.closest('[data-b]')?.dataset; if (!b) return; e.stopPropagation(); if (b.b === 'x') { shut(); g.focus?.({ preventScroll: true }); } if (b.b === 'walk') { shut(); reachNode(n.id); } if (b.b === 'ask') { shut(); ask(n.line); } if (b.b === 'to') { const t = l[+b.i].to; follow(t); show(box(t), nodes.get(t)); } });
+    card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); shut(); g.focus?.({ preventScroll: true }); } });
+    plate.append(card);
+    const r = g.getBoundingClientRect(), p = plate.getBoundingClientRect(), below = r.bottom - p.top + 8, room = p.height - below - 8;
+    card.style.left = `${Math.max(8, Math.min(r.left - p.left + r.width / 2 - card.offsetWidth / 2, p.width - card.offsetWidth - 8))}px`;
+    card.style.top = `${room >= card.offsetHeight || r.top - p.top < card.offsetHeight + 8 ? below : r.top - p.top - card.offsetHeight - 8}px`;
+    if (n.line) at(n, true);
+  }
+  /** The words on the arrows ("yes", "no") can be clicked: that answer is taken. */
+  function answers(f) {
+    for (const t of f.querySelectorAll('.edgeLabels .edgeLabel')) {
+      const m = /(N\d+)_(N\d+)_(\d+)$/.exec(t.querySelector('[data-id]')?.dataset.id ?? t.dataset.id ?? ''); if (!m || !t.textContent.trim()) continue;
+      const e = outs.get(m[1])?.filter((x) => x.to === m[2])[+m[3]] ?? outs.get(m[1])?.find((x) => x.to === m[2]); if (!e) continue;
+      t.classList.add('answer');
+      t.addEventListener('click', async (ev) => { ev.stopPropagation(); pause(); shut(); if (here().id !== e.from) await reachNode(e.from); if (here().id === e.from) go(e); });
+    }
+    f.querySelector('.canvas')?.addEventListener('click', shut);
   }
   const put = (x, y) => token?.setAttribute('transform', `translate(${x} ${y})`);
   function rest(id) { // where the lens waits: on the top left corner of the box
@@ -147,6 +184,7 @@ export function createWalk(flow, { ways, shape, at }) {
   }
   function pause() { playing = false; waiting = null; clearTimeout(timer); paint(); }
   async function tick(n = 0) {
+    shut();
     if (!playing || !ui.isConnected && fig?.isConnected === false) return;
     const l = choices(), id = here().id, ms = dwell(here(), l.length) * (read.has(id) ? .6 : 1) * PACE[pace];
     if (!l.length && (found.size >= ends.length || n > 400)) { pause(); fig?.classList.add('walk-done'); setTimeout(() => fig?.classList.remove('walk-done'), 2400); return; }
@@ -176,7 +214,7 @@ export function createWalk(flow, { ways, shape, at }) {
     $('[data-w=play]').innerHTML = playing ? `${pic('pause')}<span>Pause</span>` : `${pic('play')}<span>${found.size && found.size < ends.length ? 'Keep playing' : found.size ? 'Play again' : 'Play'}</span>`;
     $('[data-w=back]').disabled = trail.length < 2; $('[data-w=step]').disabled = l.length !== 1;
     $('.walk-ends').innerHTML = ends.length > 1 ? `<span>${found.size === ends.length ? 'Every way out found' : `${found.size} of ${ends.length} ways out found`}</span>${ends.map((x) => `<button data-end="${x.id}" class="pip ${x.kind === 'fail' ? 'bad' : ''} ${found.has(x.id) ? 'on' : ''}" title="${esc(`${x.line ? `Line ${x.line}: ` : ''}${say(x)}`)}" aria-label="${esc(`Show the way to ${x.line ? `line ${x.line}` : 'the end'}`)}"></button>`).join('')}` : '';
-    if (shape) drawShape(n);
+    if (shape?.lines.length > 9) drawShape(n);
     if (arrived && fig) at(n.line ? n : { ...n, line: ways?.exits.find((x) => x.kind === 'end')?.line ?? null, end: null }, trail.length > 1);
   }
   function drawShape(n) {

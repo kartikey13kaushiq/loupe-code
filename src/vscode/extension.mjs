@@ -106,6 +106,59 @@ export function activate(ctx) {
       list: [...models.map((m) => ({ id: `editor:${m.id}`, label: m.name, note: m.vendor === 'copilot' ? 'Uses your Copilot plan' : `From ${m.vendor}`, available: true, fixed: true })), ...v.list] };
   }
 
+  /* ---------- what every Loupe tab may ask for ---------- */
+  async function serve(m, w, stops, engineOf) {
+    const post = (x) => { try { w.postMessage(x); } catch { /* the tab was closed */ } };
+    const reply = (work) => work.then((result) => ({ result }), (e) => ({ error: String(e.message ?? e) })).then((r) => post({ type: m.type, id: m.id, ...r }));
+    if (m.type === 'get') reply(answer(m.op, m.body ?? {}, engineOf(m)));
+    if (m.type === 'aiPage') { await reply(aiPage(m.op, m.body ?? {})); if (m.op === 'save') chatTab?.webview.postMessage({ type: 'ai' }); }
+    if (m.type === 'copy') vscode.env.clipboard.writeText(m.text);
+    if (m.type === 'handover') openAgent(null, `Explain this part of the code to me, and answer my question if there is one. ${m.text}`);
+    if (m.type === 'stop') { stops.get(m.id)?.abort(); stops.delete(m.id); }
+    if (m.type === 'goto') { const e = engineOf(m); if (e) { if (current?.e !== e) current = { e, column: vscode.ViewColumn.One }; await goto(m.file, m.start, m.end).catch(() => vscode.window.showWarningMessage(`Loupe: ${m.file} is not there any more.`)); } }
+    if (m.type === 'explain') {
+      const ac = new AbortController(); stops.set(m.id, ac);
+      const send = (event) => post({ type: 'event', id: m.id, event });
+      const e = engineOf(m);
+      try {
+        const p = await provider();
+        if (!p) return send({ noAi: true });
+        const named = (m) => `${p.label}${m && p.id !== 'editor' ? ` (${m})` : ''}`;
+        send({ ai: named(p.modelName) }); p.onModel = (m) => send({ ai: named(m) });
+        const args = { ...m.body, provider: p, signal: ac.signal, onText: (t) => send({ t }), onSecond: () => send({ second: 'busy' }) };
+        const r = m.body.chat ? await e.chat(args) : m.body.explore !== undefined ? await e.explainExplore(args) : m.body.overview ? await e.explainOverview(args) : await e.explain(args);
+        send({ done: true, cached: r.cached, check: r.check ?? null, found: r.found ?? [], second: r.second ?? null, ...(r.mended ? { text: r.text } : {}) });
+        if (!m.body.chat && !m.body.overview && m.body.explore === undefined) finished({ ...m.body, text: r.text, engine: e });
+      } catch (err) { if (!ac.signal.aborted) send({ error: String(err.message ?? err) }); } finally { stops.delete(m.id); }
+    }
+  }
+
+  /* ---------- the chat: a tab of its own, to be dragged anywhere ---------- */
+  let chatTab = null, chatReady = null;
+  function setUpChat(tab) {
+    const ui = vscode.Uri.joinPath(ctx.extensionUri, 'dist', 'ui'), stops = new Map(), w = tab.webview, u = (f) => w.asWebviewUri(vscode.Uri.joinPath(ui, f));
+    let ready; chatReady = new Promise((r) => { ready = r; }); chatTab = tab;
+    w.options = { enableScripts: true, localResourceRoots: [ui] }; tab.iconPath = vscode.Uri.joinPath(ui, 'icon.svg');
+    w.onDidReceiveMessage(async (m) => {
+      if (m.type === 'ready') ready();
+      if (m.type === 'title') tab.title = `Chat: ${m.text.split('.').pop()}`;
+      if (m.type === 'settings') chooseAi();
+      if (m.type === 'window') { tab.reveal(undefined, false); await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow').then(undefined, () => vscode.window.showInformationMessage('This editor cannot open a second window. You can still drag the tab.')); }
+      serve(m, w, stops, (x) => owner(x.root));
+    });
+    tab.onDidDispose(() => { for (const s of stops.values()) s.abort(); if (chatTab === tab) chatTab = null; });
+    w.html = page(w, u, 'chattab.js', '<div id="chat" class="view chat-tab"></div>');
+  }
+  async function openChat(facts, about, root) {
+    // One line was selected: the chat still gets the function around it, with that line as the subject.
+    const e = owner(root); if (facts.symbol && facts.start === facts.end) { const f = await e?.look(facts.file, facts.start).catch(() => null); if (f) { about = { line: facts.start, ...about, ...(about?.line ? {} : { line: facts.start }) }; facts = f; } }
+    if (!chatTab) setUpChat(vscode.window.createWebviewPanel('loupe.chat', 'Loupe chat', { viewColumn: panel?.viewColumn ? Math.min(9, panel.viewColumn + 1) : vscode.ViewColumn.Beside }, { enableScripts: true, retainContextWhenHidden: true }));
+    else chatTab.reveal(undefined, false);
+    await chatReady; chatTab?.webview.postMessage({ type: 'open', facts, about, root: root ?? current?.e.ws.root });
+  }
+  ctx.subscriptions.push(vscode.window.registerWebviewPanelSerializer('loupe.chat', { deserializeWebviewPanel: async (tab) => setUpChat(tab) }));
+  const page = (w, u, script, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${w.cspSource}; style-src ${w.cspSource} 'unsafe-inline'; font-src ${w.cspSource}; img-src ${w.cspSource} data:"><link rel="stylesheet" href="${u('panel.css')}"></head><body>${body}<script type="module" src="${u(script)}"></script></body></html>`;
+
   /* ---------- panel ---------- */
   function openPanel() {
     if (panel) { if (!panel.visible) panel.reveal(undefined, true); return panelReady; }
@@ -117,45 +170,26 @@ export function activate(ctx) {
     w.onDidReceiveMessage(async (m) => {
       if (m.type === 'ready') { w.postMessage({ type: 'trail', data: ctx.workspaceState.get('trail') }); ready(); }
       if (m.type === 'trail') ctx.workspaceState.update('trail', m.data);
-      if (m.type === 'get') answer(m.op, m.body ?? {}).then((result) => ({ result }), (e) => ({ error: String(e.message ?? e) })).then((r) => panel?.webview.postMessage({ type: 'get', id: m.id, ...r }));
       if (m.type === 'inspect') inspect(m);
       if (m.type === 'overview') overview(m.root, m.back);
-      if (m.type === 'handover') openAgent(null, `Explain this part of the code to me, and answer my question if there is one. ${m.text}`);
-      if (m.type === 'copy') vscode.env.clipboard.writeText(m.text);
-      if (m.type === 'aiPage') aiPage(m.op, m.body ?? {}).then((result) => ({ result }), (e) => ({ error: String(e.message ?? e) })).then((r) => panel?.webview.postMessage({ type: 'aiPage', id: m.id, ...r }));
+      if (m.type === 'chat') openChat(m.facts, m.about, m.root);
       if (m.type === 'mode') { mode = m.mode; ctx.globalState.update('mode', mode); bar(); }
-      if (m.type === 'stop') { stops.get(m.id)?.abort(); stops.delete(m.id); }
       if (m.type === 'walk') walkTo(m.at);
       if (m.type === 'explore') { const e = owner(m.root); if (e) exploreAt(e, m.path, m); }
-      if (m.type === 'goto' && current) goto(m.file, m.start, m.end);
-      if (m.type === 'explain') {
-        const ac = new AbortController(); stops.set(m.id, ac);
-        const send = (event) => panel?.webview.postMessage({ type: 'event', id: m.id, event });
-        const { e } = current;
-        try {
-          const p = await provider();
-          if (!p) return send({ noAi: true });
-          const named = (m) => `${p.label}${m && p.id !== 'editor' ? ` (${m})` : ''}`;
-          send({ ai: named(p.modelName) }); p.onModel = (m) => send({ ai: named(m) });
-          const args = { ...m.body, provider: p, signal: ac.signal, onText: (t) => send({ t }), onSecond: () => send({ second: 'busy' }) };
-          const r = m.body.chat ? await e.chat(args) : m.body.explore !== undefined ? await e.explainExplore(args) : m.body.overview ? await e.explainOverview(args) : await e.explain(args);
-          send({ done: true, cached: r.cached, check: r.check ?? null, found: r.found ?? [], second: r.second ?? null, ...(r.mended ? { text: r.text } : {}) });
-          if (!m.body.chat && !m.body.overview && m.body.explore === undefined) finished({ ...m.body, text: r.text, engine: e });
-        } catch (err) { if (!ac.signal.aborted) send({ error: String(err.message ?? err) }); } finally { stops.delete(m.id); }
-      }
+      serve(m, w, stops, () => current?.e);
     });
     panel.onDidDispose(() => { for (const s of stops.values()) s.abort(); stops.clear(); panel = null; clearMarks(); walkTo(null); });
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${w.cspSource}; style-src ${w.cspSource} 'unsafe-inline'; font-src ${w.cspSource}; img-src ${w.cspSource} data:"><link rel="stylesheet" href="${u('panel.css')}"></head><body><nav id="trail" class="trail" aria-label="Where you have been" hidden></nav><div id="hello">Select some code to see it explained here.</div><div id="card" class="view" hidden></div><div id="page" class="view" hidden></div><script type="module" src="${u('panel.js')}"></script></body></html>`;
+    w.html = page(w, u, 'panel.js', '<nav id="trail" class="trail" aria-label="Where you have been" hidden></nav><div id="hello">Select some code to see it explained here.</div><div id="card" class="view" hidden></div><div id="page" class="view" hidden></div>');
     return panelReady;
   }
 
   /** The engine of a project the panel has shown before. */
   const owner = (root) => root && (engines.has(root) || fs.existsSync(root)) ? engineFor(root) : current?.e;
   const isPage = (e) => e?.ws.root === path.join(os.homedir(), '.loupe', 'pasted');
-  async function answer(op, b) {
-    if (!current) return null;
-    if (op === 'callers') return current.e.callers(b.file, b.line);
-    if (op === 'starters') return current.e.starters(b);
+  async function answer(op, b, e) {
+    if (!e) return null;
+    if (op === 'callers') return e.callers(b.file, b.line);
+    if (op === 'starters') return e.starters(b);
     if (op === 'docs') return docsOf(b);
     throw new Error('Unknown request.');
   }
@@ -270,13 +304,13 @@ export function activate(ctx) {
     try {
       const { e, rel, doc } = await locate(ed.document);
       const [a, b] = span(sel);
-      if (ask && panel && current?.e === e && marked?.facts.file === rel && marked.facts.start <= a && marked.facts.end >= b) { panel.reveal(undefined, true); return void panel.webview.postMessage({ type: 'ask', ask }); }
-      const facts = ask && a === b ? await e.look(rel, a) : await e.facts(rel, a, b);
+      if (ask) { const f = a === b ? await e.look(rel, a) : await e.facts(rel, a, b); return void await openChat(f, ask, e.ws.root); }
+      const facts = await e.facts(rel, a, b);
       mode = m;
       current = { e, doc, column: ed.viewColumn };
       setMarks(ed.document, facts);
       await openPanel();
-      panel?.webview.postMessage({ type: 'show', facts, mode, ask, root: e.ws.root });
+      panel?.webview.postMessage({ type: 'show', facts, mode, root: e.ws.root });
       bar();
     } catch (err) { vscode.window.showErrorMessage(`Loupe: ${err.message ?? err}`); }
   }

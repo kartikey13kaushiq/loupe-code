@@ -17,6 +17,6 @@ for (const g of new Set(Object.values(LANGS).map((l) => l.grammar).filter(Boolea
 const node = { bundle: true, platform: 'node', target: 'node20', format: 'cjs', define: { __VERSION__: JSON.stringify(version) }, legalComments: 'linked', logLevel: 'warning' };
 await build({ ...node, entryPoints: ['src/cli.mjs'], outfile: 'dist/loupe.cjs', banner: { js: '#!/usr/bin/env node' } });
 await build({ ...node, entryPoints: ['src/vscode/extension.mjs'], outfile: 'dist/extension.cjs', external: ['vscode'] });
-await build({ entryPoints: ['src/ui/app.js', 'src/ui/panel.js', 'src/ui/app.css', 'src/ui/panel.css'], outdir: 'dist/ui', bundle: true, format: 'esm', splitting: true, minify: true, target: 'es2022', loader: { '.woff2': 'file' }, legalComments: 'linked', logLevel: 'warning', chunkNames: 'chunks/[hash]' });
+await build({ entryPoints: ['src/ui/app.js', 'src/ui/panel.js', 'src/ui/chattab.js', 'src/ui/app.css', 'src/ui/panel.css'], outdir: 'dist/ui', bundle: true, format: 'esm', splitting: true, minify: true, target: 'es2022', loader: { '.woff2': 'file' }, legalComments: 'linked', logLevel: 'warning', chunkNames: 'chunks/[hash]' });
 for (const f of ['index.html', 'icon.svg']) fs.copyFileSync(`src/ui/${f}`, `dist/ui/${f}`);
 console.log(`Built Loupe ${version}`);

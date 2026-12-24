@@ -15,7 +15,7 @@ export function createView(el, host) {
   const kept = new Map(); // finished answers, so going back costs nothing
   const keptKey = () => `${mode}|${facts.file}|${facts.start}|${facts.end}|${facts.code}`;
   function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false, check: null, found: [], second: null, idle: false }; }
-  const chat = createChat(el, { chat: host.chat, starters: host.starters, handover: host.handover }, () => facts);
+  const chat = createChat(el, { chat: host.chat, starters: host.starters, handover: host.handover, copy: host.copy, popOut: host.popOut, ai: host.ai, chooseAi: () => host.chooseAi() }, () => facts);
   const pop = createPopup(el, { docs: host.docs, ask: (w) => chat.open({ word: w }) }, () => facts);
   const inspect = (file, line, how) => { way = how === 'called by' ? -1 : how === 'calls' ? 1 : 0; pop.close(); host.inspect(file, line, how); };
 
@@ -182,7 +182,7 @@ export function createView(el, host) {
     body.innerHTML = sections() + status();
     el.querySelectorAll('.slot').forEach((s) => { if (keep[s.dataset.slot]) s.append(keep[s.dataset.slot]); });
     body.scrollTop = top;
-    set('.v-foot', `<button class="solid" data-do="copy">Copy</button><button class="link" data-do="ask">Ask about it</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
+    set('.v-foot', `<button class="solid" data-do="copy">Copy</button><button class="link" data-do="ask">Chat about it</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
     if (mode === 'diagram' || mode === 'all') draw();
     const spot = el.querySelector('[data-slot=map]');
     if (spot && mapped !== facts) { mapped = facts; spot.replaceChildren(document.createElement('div')); drawMap(spot.firstChild, facts, { way, inspect, why: pop.why, chain: () => el.querySelector('[data-slot=chain]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }); way = 0; }
@@ -208,7 +208,7 @@ export function createView(el, host) {
     if (id !== run) return;
     const flow = f.diagrams.flow ? relabel(f.diagrams.flow, map) : own;
     const slot = (n) => () => el.querySelector(`[data-slot="${n}"]`);
-    if (f.diagrams.flow && f.flow) walk ??= createWalk(f.flow, { ways: f.ways, shape: f.shape, at: (n, moved) => { if (!n) host.walk?.(null); else if (n.line && moved) host.walk?.({ file: f.file, start: n.line, end: n.kind === 'start' ? n.line : Math.min(n.end ?? n.line, n.line + 30), kind: n.kind, text: n.text }); } });
+    if (f.diagrams.flow && f.flow) walk ??= createWalk(f.flow, { ways: f.ways, shape: f.shape, ask: (line) => chat.open({ line }), code: (a, b) => (f.code ?? '').split('\n').slice(Math.max(0, a - f.start), Math.min(b, a + 11) - f.start + 1).join('\n').replace(/^\n+/, ''), at: (n, moved) => { if (!n) host.walk?.(null); else if (n.line && moved) host.walk?.({ file: f.file, start: n.line, end: n.kind === 'start' ? n.line : Math.min(n.end ?? n.line, n.line + 30), kind: n.kind, text: n.text }); } });
     if (flow) await drawInto(slot('flow'), flow, 'How this code runs, step by step', f.diagrams.flow ? walk : null);
     if (walkSoon && walk && id === run) { walkSoon = false; el.querySelector('[data-slot=flow]')?.scrollIntoView({ block: 'start' }); walk.play(); }
   }

@@ -28,7 +28,7 @@ function refs(s, total) {
     // "Shop.java L9" or "Shop.java (L9-11)" means that file, not the one on screen.
     .replace(/([\w@./\\-]+\.[a-z]{1,5}),?\s+(\(?)L(\d+)(?:\s?[-–]\s?L?(\d+))?(?!\w)/gi, (m, f, p, a, b) => `${f}:${a}${b ? `-${b}` : ''}`+ (p ? '\u0000' : ''))
     .replace(/\u0000\)?/g, '')
-    .replace(/([\w@./\\-]+\.[a-z]{1,5}):(\d+)(?:-(\d+))?/gi, (m, f, a, b) => `<button class="link" data-file="${f}" data-at="${a}" data-to="${b ?? a}">${m}</button>`)
+    .replace(/([\w@./\\-]+\.[a-z]{1,5}):(\d+)(?:-(\d+))?/gi, (m, f, a, b) => `<button class="link" data-file="${f}" data-at="${a}" data-to="${b ?? a}" title="${m}">${m.split(/[\\/]/).pop()}</button>`)
     .replace(/(?<![\w"-])L(\d+)(?:\s?[-–]\s?L?(\d+))?(?![\w"])/g, (m, a, b) => total === undefined ? m : total && (+a > total || +(b ?? 0) > total || +a < 1) ? `<span class="badref" title="There is no such line in this file">${m}</span>` : `<button class="link" data-line="${a}" data-to="${b ?? a}">${b ? `lines ${a} to ${b}` : `line ${a}`}</button>`);
 }
 

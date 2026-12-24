@@ -28,6 +28,8 @@ public class OrderController {
   public OrderController(Store store) { this.store = store; }
   @GetMapping("/{id}")
   public String show(@PathVariable int id) { return load(id); }
+  @GetMapping("/")
+  public String all() { return ""; }
   private String load(int id) { return store.find(id); }
   private String dead(int id) { return "" + id; }
 }
@@ -37,6 +39,7 @@ public class OrderController {
   });
   const f = await p.by('OrderController.show'), c = f.framework.caller;
   assert.equal(c.by, 'Spring'); assert.equal(c.sure, true); assert.match(c.when, /GET request for \/orders\/\{id\}/); assert.match(c.doc.url, /^https:\/\/docs\.spring\.io\//); assert.equal(c.line, 8);
+  assert.equal((await p.by('OrderController.all')).framework.caller.line, 10, 'not the same label on the function above');
   assert.ok(f.framework.words.some((w) => w.key === 'PathVariable' && w.text));
   assert.match(buildPrompt(p.e, f, 'simple').user, /Called from outside this codebase: Spring calls it when a GET request/);
   assert.equal((await p.by('OrderController.load')).framework?.caller ?? null, null, 'a private helper is called by our own code');
@@ -88,6 +91,38 @@ class Mine { }
   assert.ok(!/errorprone/.test(JSON.stringify(await by('B.keep')))); assert.ok(!/Cloneable/.test(JSON.stringify(await by('B.read'))));
   assert.equal(await by('B.help'), null); assert.match((await by('B.ready')).when, /a test of this class is about to start/);
   assert.equal(await by('TestController.one'), null, 'a class called Controller is not Rails by itself');
+  p.done();
+});
+
+test('A method in an unnamed class belongs to that class, not to the one around it', async () => {
+  const p = await project({ 'src/a/Main.java': `package a;
+import android.app.Activity;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+public class Main extends Activity {
+  @Override
+  protected void onCreate(Bundle b) {
+    web.setWebViewClient(new WebViewClient() {
+      @Override
+      public boolean first(WebView v) { return "}{".isEmpty(); }
+      @Override
+      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+        return handle(url);
+      }
+    });
+    run(new Task() {
+      @Override
+      public void go() { }
+    });
+  }
+  private boolean handle(String u) { return false; }
+}
+interface Task { void go(); }
+` });
+  const by = async (n) => (await p.by(n)).framework?.caller ?? null;
+  const c = await by('shouldOverrideUrlLoading'); assert.match(c.when, /WebViewClient\.shouldOverrideUrlLoading/); assert.equal(c.line, 8); assert.doesNotMatch(c.how, /Activity/);
+  assert.match((await by('onCreate')).because, /Activity/);
+  assert.ok(!/Activity/.test(JSON.stringify(await by('go'))), 'a type of our own is not a framework');
   p.done();
 });
 

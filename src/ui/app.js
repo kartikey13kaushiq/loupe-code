@@ -38,7 +38,7 @@ let reqId = 0;
 const card = $('#card');
 const view = createView(card, {
   explain: stream, copy: copyText, chooseAi: () => openAi(),
-  goto: (f, a, b) => go(f, a, b, false), inspect, callers: (file, line) => api('callers', { file, line }), chat: stream, starters: async (b) => (await api('starters', b)).list, walk: walkTo, onMode: (m) => store.set('mode', m),
+  goto: (f, a, b) => go(f, a, b, false), inspect, callers: (file, line) => api('callers', { file, line }), chat: stream, starters: async (b) => (await api('starters', b)).list, ai: async (op, body) => { const r = await api('aiPage', { op, body }); if (op === 'save') refreshAi(); return op === 'models' ? r.list : r; }, walk: walkTo, onMode: (m) => store.set('mode', m),
 });
 /** Move to the function around a line. how: 'called by', 'calls', ... tells the path how you got there. */
 async function inspect(file, line, how) { try { await present(await api('look', { file, line }), line, { how, wait: 900 }); } catch (e) { say(e.message); } }

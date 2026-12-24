@@ -1,6 +1,6 @@
 # Loupe: full specification
 
-Version 1.7.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
+Version 1.7.1. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
 
 **Contents:** [1 Purpose](#1-purpose) · [2 Words used here](#2-words-used-here) · [3 Requirements](#3-requirements) · [4 Architecture](#4-architecture) · [5 The engine](#5-the-engine) · [6 Languages](#6-languages) · [7 The AI layer](#7-the-ai-layer) · [8 Ways to use it](#8-ways-to-use-it) · [9 Security and privacy](#9-security-and-privacy) · [10 Limits](#10-limits) · [11 Quality](#11-quality) · [12 Build and install](#12-build-and-install) · [13 Known gaps](#13-known-gaps) · [14 Before open source](#14-before-open-source) · [15 Extending it](#15-extending-it)
 
@@ -264,7 +264,7 @@ Compares the working copy with the last commit, or with a branch. Each changed f
 
 `facts.framework` is `{ caller, words }`, or null when there is nothing to say.
 
-`caller` tells who calls the function, when, how that works, where to read more, and how Loupe knows. It is found in this order: a known label (`@GetMapping`, `@app.route`), a parent class or interface that is not in this codebase, a name the language looks for (`main`, `__len__`, `ServeHTTP`), a page template that uses the property, a settings file that names the class, a published library's public part, and last a label from an unknown library, if it sounds like a hook. `sure` is false for the weaker ones, which are shown with "Probably". A label made in this codebase never counts, and neither does one that only describes code, like `@CanIgnoreReturnValue`.
+`caller` tells who calls the function, when, how that works, where to read more, and how Loupe knows. It is found in this order: a known label (`@GetMapping`, `@app.route`), a parent class or interface that is not in this codebase (for a method inside `new X() { ... }` that is `X`, not the class around it), a name the language looks for (`main`, `__len__`, `ServeHTTP`), a page template that uses the property, a settings file that names the class, a published library's public part, and last a label from an unknown library, if it sounds like a hook. `sure` is false for the weaker ones, which are shown with "Probably". A label made in this codebase never counts, and neither does one that only describes code, like `@CanIgnoreReturnValue`.
 
 `words` has one card per label and known type: its meaning, its line, other places that have it, and a link. In VS Code the popup also shows what the editor's own language tools say.
 
@@ -411,10 +411,10 @@ With the lens on, selecting code starts an explanation by itself, which uses the
 
 ### 8.1b What can be played with
 
-- **Walk** (`ui/walk.js`): plays the chart in `flow`. `Play` prefers answers that lead to a way out not found yet. Clicking a box shows the shortest way to it. Each box stays for its reading time (`dwell`: 2.3 to 9.5 seconds at Normal), with a bar that shows how long is left and which answer comes next. Slow takes 1.7 times as long, Fast half. Keys: right and left arrows, Space, and the number of an answer. The current line is marked in the editor. No code is run. Long functions have a shortened chart, so the walk is shortened too.
+- **Walk** (`ui/walk.js`): plays the chart in `flow`. `Play` prefers answers that lead to a way out not found yet. Pointing at a box lights up its neighbours. Clicking it opens a small card with its code, the shortest way to it, and a question to the AI. Clicking the word on an arrow takes that answer. The chart can be dragged and zoomed. Each box stays for its reading time (`dwell`: 2.3 to 9.5 seconds at Normal), with a bar that shows how long is left and which answer comes next. Slow takes 1.7 times as long, Fast half. Keys: right and left arrows, Space, and the number of an answer. The current line is marked in the editor. No code is run. Long functions have a shortened chart, so the walk is shortened too.
 - **Map** (`ui/map.js`): callers on the left, callees on the right. Dimmer threads are "likely". A dashed box is a caller outside this codebase. Clicking a name moves Loupe there: the code opens, the calling line is shown, and the card explains the new function. After such a move the AI is held back for 0.9 seconds, so passing through costs nothing.
 - **Path** (`ui/trail.js`): back, forward, a dot per stop, and a tree of all stops with how each one was reached. At most 80 stops. Kept per project in VS Code, and per tab in the browser app. Finished answers are kept while the page is open, so going back does not ask the AI again.
-- **Chat** (`ui/chat.js`): an icon follows the mouse over the explanation. In the browser app it also appears beside each line of code.
+- **Chat** (`ui/chat.js`): an icon follows the mouse over the explanation. In VS Code the chat is a tab of its own (`ui/chattab.js`, panel type `loupe.chat`), opened beside Loupe. It keeps one conversation per function, survives being moved to another window, and has its own AI switcher, which changes the AI for explanations too. In the browser app the chat takes the place of the explanation. In the browser app it also appears beside each line of code.
 - **Place** (`drawPlace` in `ui/map.js`): the same picture for a file or folder. Clicking a name explores it.
 - **Tiles** (`ui/tiles.js`): a folder, or the functions of a file, from above. Size is the amount of code, colour is how much it is used. Pointing at a tile draws what it uses and what uses it. Clicking a function opens the code and Loupe side by side. Tests are striped and drawn smaller.
 - Motion stops when the system asks for reduced motion.
@@ -506,7 +506,7 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 
 ### Automated checks
 
-77 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
+78 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
 
 ### Tests on real projects
 

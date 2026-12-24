@@ -15,7 +15,7 @@ Rules:
 
 /** What a person is likely to ask about this spot. Made from the facts, without AI. */
 export function starters(f, about = {}) {
-  const l = about.line && f.code ? f.code.split('\n')[about.line - f.start] ?? '' : '', o = [], w = f.framework;
+  const l = about.line && f.code ? (f.code.split('\n')[about.line - f.start] ?? '').replace(/"[^"]*"|'[^']*'/g, '""').replace(/(^|\s)(\/\/|#(?!\[)|\*|--\s).*$/, '') : '', o = [], w = f.framework;
   if (about.word) return [`What does ${about.word} do here, in simple words?`, `What would change if I removed ${about.word}?`, `Show me a small example of ${about.word}`];
   if (about.quote) o.push('Explain this more simply', 'Show it with real values');
   if (/\b(if|elif|unless|when|switch|case)\b|\?/.test(l)) o.push('When is this true? Give me an example'); else if (/\b(for|while|forEach|map|each)\b/.test(l)) o.push('Walk me through two rounds of this loop');

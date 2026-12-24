@@ -85,7 +85,8 @@ export function framework(ws, f) {
   const from = (name) => file.imports.find((i) => i.names.some((n) => n.alias === name || n.name === name))?.module ?? (file.imports.find((i) => new RegExp(`(^|[./])${name}$`).test(i.module)))?.module ?? null;
   const has = (re) => file.imports.some((i) => re.test(i.module));
   const seenIn = (re) => !re || has(re);
-  const at = (t) => { for (let n = Math.max(1, (sym.start ?? 1) - 6); n <= Math.min(sym.end, sym.start + 12); n++) if ((lines[n - 1] ?? '').includes(split(t)[0])) return n; return sym.start; };
+  // From the function itself first, then upwards: the function before may carry the same label.
+  const at = (t) => { const s0 = sym.start ?? 1, order = []; for (let n = s0; n <= Math.min(sym.end, s0 + 12); n++) order.push(n); for (let n = s0 - 1; n >= Math.max(1, s0 - 6); n--) order.push(n); const word = split(t)[0]; return order.find((n) => (lines[n - 1] ?? '').includes(t)) ?? order.find((n) => (lines[n - 1] ?? '').includes(word)) ?? sym.start; };
   const others = (n, id) => [...ws.byId.values()].filter((s) => s.id !== id && s.tags?.some((t) => bare(t) === n));
 
   let caller = null;
@@ -112,7 +113,26 @@ export function framework(ws, f) {
   if (sym.isTest && sym.kind !== 'class') caller = { by: 'the test runner', when: 'the tests are run', how: 'Test runners find tests by their label or name and call each one.', sure: true, because: sym.tags[0] ? `its label \`${oneLine(sym.tags[0], 60)}\`` : 'its name', line: sym.start, from: 'The test run' };
 
   /* The parent class or interface is not in this codebase, so its owner calls the method. */
+  /** The type of the unnamed class around the function: `new WebViewClient() { ... }`, or `object : Listener { ... }` in Kotlin. */
+  function unnamed() {
+    if (!/^(java|kotlin|groovy|csharp|scala|dart|php)$/.test(f.lang)) return null;
+    for (let i = sym.start - 2, open = 0, n = 0; i >= Math.max(0, (cls?.start ?? 1) - 1) && n < 1500; i--, n++) {
+      const l = lines[i].replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/\/\/.*$/, '');
+      if (/^\s*(\*|\/\*)/.test(l)) continue;
+      for (let k = l.length - 1; k >= 0; k--) {
+        if (l[k] === '}') open++;
+        if (l[k] === '{' && open-- === 0) { const m = /\bnew\s+(?:[a-z]\w*\.)*([A-Z][\w.]*)\s*(?:<[^{}]*>)?\s*\([^{}]*\)\s*$/.exec(l.slice(0, k)) ?? /\bobject\s*:\s*(?:[a-z]\w*\.)*([A-Z][\w.]*)[^{}]*$/.exec(l.slice(0, k)); return m ? { name: m[1], line: i + 1 } : null; }
+      }
+    }
+    return null;
+  }
   function byParent() {
+    const box = unnamed();
+    if (box) {
+      const leaf = box.name.split('.')[0]; if (ws.classes.has(box.name.split('.').pop())) return null; // our own type: its callers are ours
+      const mod = file.imports.find((i) => i.names.some((n) => n.alias === leaf || n.name === leaf) || new RegExp(`(^|[./])${leaf}$`).test(i.module))?.module ?? null;
+      return { by: owner(mod) ?? (mod ? mod.split(/[./]/).slice(0, 3).join('.') : f.lang === 'java' ? 'Java or a library' : 'the library behind it'), when: `it needs ${box.name}.${sym.name}`, how: `The function sits in an unnamed \`${box.name}\` that is made on line ${box.line}${mod ? ` and comes from \`${mod}\`` : ''}. That object is handed over, and whoever holds it calls ${sym.name} when the time comes.`, doc: null, sure: !!mod, because: `the unnamed \`${box.name}\` around it`, line: box.line };
+    }
     if (!cls || !sym.container) return null;
     const up = [], go = (c, d) => { if (d < 5) for (const p of c?.supers ?? []) { const mine = ws.classes.get(p); if (mine) mine.slice(0, 1).forEach((m) => { if (!hasMethod(p)) go(m, d + 1); }); else up.push({ name: p, file: c.file, via: d ? c.name : null }); } };
     const hasMethod = (k) => (ws.byName.get(sym.name) ?? []).some((m) => m.container === k);

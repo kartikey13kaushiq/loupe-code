@@ -7,7 +7,7 @@
   --high: var(--vscode-errorForeground); --medium: var(--vscode-editorWarning-foreground); --low: var(--vscode-descriptionForeground);
   --ask: color-mix(in srgb, #c08a26 16%, var(--sheet)); --good-tint: color-mix(in srgb, #2f9e62 16%, var(--sheet)); --bad-tint: color-mix(in srgb, #d1493f 16%, var(--sheet));
 }
-body { font-family: var(--vscode-font-family); }
+body { font-family: var(--vscode-font-family); } body:is(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; } body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
 html, body { height: 100%; margin: 0; padding: 0; } body { display: flex; flex-direction: column; } [hidden] { display: none !important; }
 #card { flex: 1; min-height: 0; } #page { flex: 1; min-height: 0; overflow: auto; display: block; padding: 20px 24px; box-sizing: border-box; }
 #page h2 { font-size: 22px; margin: 0 0 6px; } #page h3 { font-size: 15px; margin: 22px 0 4px; } #page .v-body { padding: 0; overflow: visible; }

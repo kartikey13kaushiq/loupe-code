@@ -32,6 +32,8 @@ export function checkAnswer(text, { file, prompt, ws }) {
   const seen = shown(prompt), wrong = [], out = { lines: 0, places: 0, names: 0, wrong };
   const say = (what, why) => { if (!wrong.some((w) => w.what === what)) wrong.push({ what, why }); };
   const total = (f) => { try { return ws.read(f).split('\n').length; } catch { return 0; } };
+  // The whole file counts for names: the AI may know the line above from the talk, or guess it right.
+  let own = ''; try { own = ws.read(file); } catch { /* pasted code */ }
   const plain = text.replace(/```[^]*?```/g, '');
   for (const m of plain.matchAll(PLACE)) {
     const [what, p, a, b] = m, hit = ws.allFiles.filter((f) => f === p || f.endsWith(`/${p}`));
@@ -49,7 +51,7 @@ export function checkAnswer(text, { file, prompt, ws }) {
   for (const m of outside.matchAll(NAME)) {
     const n = m[1].replace(/\(.*\)$/, '').replace(/^[@#$]+/, ''), leaf = n.split(/\.|::|->|#/).filter(Boolean).pop() ?? '';
     if (!/^[A-Za-z_]\w*((\.|::|->|#|\.#)[A-Za-z_]\w*)*$/.test(n) || leaf.length < 4 || /\b(rename|call it|name it|use|with|add|like|such as|to|say|write)\s*$/i.test(outside.slice(Math.max(0, m.index - 24), m.index)) || !/[a-z][A-Z]|_|\(/.test(m[1])) continue;
-    if (prompt.includes(leaf) || ws.byName?.get?.(leaf)) out.names++; else say(`\`${m[1]}\``, 'that name was not in the code the AI was shown');
+    if (prompt.includes(leaf) || own.includes(leaf) || ws.byName?.get?.(leaf)) out.names++; else say(`\`${m[1]}\``, 'that name is not in this code');
   }
   return out;
 }
