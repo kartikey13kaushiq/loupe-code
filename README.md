@@ -4,15 +4,25 @@
 
 Point at code and read what it means. Loupe is for people who review code they did not write, most of all code written by AI.
 
-[![A developer is buried under AI-written code, then sorts it out piece by piece with a magnifying glass](docs/film.gif)](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-film.mp4)
+[![A developer is buried under AI-written code, then sorts it out piece by piece with a magnifying glass](docs/film.gif)](#watch)
 
-**[Watch the film with sound](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-film.mp4)** (1 minute) · **[See the demo in VS Code](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-demo.mp4)** (71 seconds) · **[Help build it](TESTING.md#where-help-is-wanted)**
-
-[![Loupe in VS Code: a note on a line, the explanation, and a walk through the flowchart](docs/demo.gif)](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-demo.mp4)
+**[Watch](#watch)** · **[Install](#start)** · **[Help build it](TESTING.md#where-help-is-wanted)**
 
 ![Resting the mouse on a line of code shows a short note in plain English](docs/note.png)
 
 ![The Flow view: the control flow of a function as a chart, next to its code](docs/flow.png)
+
+## Watch
+
+**The film**, one minute, with sound:
+
+https://github.com/user-attachments/assets/0cb93f74-f915-4c1d-b1c0-f6452b50b6b5
+
+**The demo**, 71 seconds in VS Code:
+
+https://github.com/user-attachments/assets/d43c733f-434d-4165-9836-2743dc165d0f
+
+Full quality to download: [film](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-film.mp4), [demo](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-demo.mp4).
 
 ## Start
 
