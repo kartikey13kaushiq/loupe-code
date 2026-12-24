@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { setWasmDir } from '../src/core/parser.mjs';
 import { Engine } from '../src/core/engine.mjs';
+import { flowToMermaid } from '../src/core/flow.mjs';
 
 process.env.LOUPE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-home-'));
 setWasmDir(path.join(import.meta.dirname, '../dist/wasm'));
@@ -134,4 +135,10 @@ test('super(...), a function that calls itself, Swift try await, C# #if in a cla
   assert.equal((await e.facts('base.ts', 12, 12)).selfCall, 12);
   assert.deepEqual((await on('wait.swift', 'func load')).calledBy.map((c) => c.line), [4]);
   assert.match((await on('Part.cs', 'int Skip')).symbol.id, /Feed\.Skip/); assert.match((await on('Part.cs', 'int Skip')).plain, /^Skips a Feed<T> item/);
+});
+
+test('flowchart labels keep backslashes and backticks, and ask with one question mark', () => {
+  const flow = { nodes: [{ id: 0, kind: 'start', text: 'f' }, { id: 1, kind: 'ask', text: '\\is_int(`x`)?' }], edges: [] };
+  const m = flowToMermaid(flow);
+  assert.ok(m.includes('#92;is_int') && !m.includes('&#'), m);
 });

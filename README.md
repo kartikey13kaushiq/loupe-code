@@ -14,15 +14,23 @@ Point at code and read what it means. Loupe is for people who review code they d
 
 ## Watch
 
+**Everything it does**, 43 seconds:
+
+https://github.com/user-attachments/assets/ed821e28-a3d6-442c-b724-a3ff89716a43
+
+**The same in 17 seconds**, to share:
+
+https://github.com/user-attachments/assets/1f29ef43-62e0-4f7c-88bd-ea3007adeb07
+
+**The demo**, 72 seconds in VS Code, at normal speed:
+
+https://github.com/user-attachments/assets/7e215366-ad66-4c51-979f-c6345ea52152
+
 **The film**, one minute, with sound:
 
 https://github.com/user-attachments/assets/0cb93f74-f915-4c1d-b1c0-f6452b50b6b5
 
-**The demo**, 71 seconds in VS Code:
-
-https://github.com/user-attachments/assets/d43c733f-434d-4165-9836-2743dc165d0f
-
-Full quality to download: [film](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-film.mp4), [demo](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-demo.mp4).
+Full quality to download: [montage](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-montage.mp4), [teaser](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-teaser.mp4), [demo](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-demo.mp4), [film](https://github.com/kartikey13kaushiq/loupe-code/raw/main/docs/video/loupe-film.mp4).
 
 ## Start
 
@@ -157,4 +165,4 @@ An answer counts as right only when every detail is right: position, callers, ca
 
 These are small samples. Details are in `SPEC.md`, section 11. Check callers and tests yourself before a risky change.
 
-In the demo video, the AI's answers were written by Claude Haiku 5.5 for exactly these questions and played back without the waiting time. Demo voice: Kokoro. Film voices, music and sounds: ElevenLabs.
+In the videos, every screen is the real extension. The AI's answers were written by Claude Haiku 5.5 for exactly these questions and played back without the waiting time, and the AI list shows a computer that has every tool installed. Demo voice: Kokoro. Voices, music and sounds in the film, montage and teaser: ElevenLabs.

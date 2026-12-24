@@ -1,6 +1,6 @@
 # What is tested, what is not, and where help is wanted
 
-Loupe is young. This page says plainly what has been checked, so you know what to trust and where you can make a difference. Last updated for version 1.8.1. The numbers in full are in [SPEC.md](SPEC.md), section 11.
+Loupe is young. This page says plainly what has been checked, so you know what to trust and where you can make a difference. Last updated for version 1.8.2. The numbers in full are in [SPEC.md](SPEC.md), section 11.
 
 ## Tested
 

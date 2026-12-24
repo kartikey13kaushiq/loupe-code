@@ -26,6 +26,7 @@ export function buildFlow(fnNode, langId, most = MAX_NODES) {
   let truncated = false;
 
   const add = (kind, text, n) => {
+    if (kind === 'ask') text = text.replace(/\?\?$/, '?'); // Ruby's nil? already asks
     const node = { id: `N${nodes.length}`, kind, text, line: n ? line(n) : null, end: n ? endLine(n) : null };
     nodes.push(node);
     return node;
@@ -276,7 +277,7 @@ export function buildFlowFromStatements(stmts, langId, title) {
   return flow;
 }
 
-const esc = (s) => s.split('\n').map((l) => l.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/#(?!\w+;)/g, '&num;').replace(/[`\\]/g, (m) => `&#${m.charCodeAt(0)};`)).join('<br/>');
+const esc = (s) => s.split('\n').map((l) => l.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/#(?!\w+;)/g, '&num;').replace(/[`\\]/g, (m) => `#${m.charCodeAt(0)};`)).join('<br/>');
 const SHAPES = { start: ['([', '])'], end: ['([', '])'], fail: ['([', '])'], ask: ['{{', '}}'], loop: ['[[', ']]'], step: ['[', ']'], try: ['[', ']'], catch: ['[', ']'] };
 
 export function flowToMermaid(flow, { labels = {}, sel = null, risky = new Set() } = {}) {

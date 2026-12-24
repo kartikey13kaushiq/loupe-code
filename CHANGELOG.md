@@ -2,6 +2,16 @@
 
 All notable changes to Loupe. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.8.2] - 2026-12-25
+
+### Added
+- Two fast montage videos of Loupe at work: the full flow, and a short teaser. The demo now shows how to pick your AI.
+
+### Fixed
+- An empty "Call chain" heading no longer shows for web request methods that only tests reach.
+- Flowchart boxes with a backslash or a backtick in the code showed a stray `&` in front of it.
+- Flowchart questions made from Ruby names such as `nil?` ended in two question marks.
+
 ## [1.8.1] - 2026-12-25
 
 ### Added

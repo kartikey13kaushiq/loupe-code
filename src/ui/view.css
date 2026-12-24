@@ -231,3 +231,5 @@ figure.pic { margin: 4px 0 6px; position: relative; border: 1px solid var(--rule
 .given { display: flex; gap: 7px; font-size: 13px; color: var(--ink-2); } .given svg { flex: none; margin-top: 3px; } .chat .blank h3 { margin: 0 0 6px; } .blank { max-width: 560px; }
 code i, .peek-code i, .peek i { font-style: normal; } i.k { color: var(--c-k); } i.s { color: var(--c-s); } i.c { color: var(--c-c); } i.n { color: var(--c-n); } i.f { color: var(--c-f); } i.t { color: var(--c-t); } i.a { color: var(--c-a); }
 .view { --c-k: var(--tk-k, light-dark(#0037b8, #569cd6)); --c-s: var(--tk-s, light-dark(#a31515, #d69d85)); --c-c: var(--tk-c, var(--ink-2)); --c-n: var(--tk-n, light-dark(#096d48, #b5cea8)); --c-f: var(--tk-f, light-dark(#6f4e18, #dcdcaa)); --c-t: var(--tk-t, light-dark(#1f6f86, #4ec9b0)); --c-a: var(--tk-a, var(--c-t)); }
+/* Tests can reach a web handler that nothing calls by name: no chain, so no heading either. */
+.view section:has(> [data-slot="chain"] > div:empty) { display: none; }
