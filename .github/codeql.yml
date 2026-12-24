@@ -1,0 +1,8 @@
+name: Loupe
+queries:
+  - uses: security-extended
+# Sample programs with mistakes in them on purpose: they are what the tests ask Loupe to read, and never run.
+paths-ignore:
+  - test/sample
+  - test/shapes
+  - dist

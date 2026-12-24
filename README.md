@@ -1,6 +1,6 @@
 # Loupe
 
-[![Tests](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml/badge.svg)](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/kartikey13kaushiq/loupe-code)](https://github.com/kartikey13kaushiq/loupe-code/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Tests](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml/badge.svg)](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml) [![CodeQL](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/codeql.yml/badge.svg)](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/kartikey13kaushiq/loupe-code/badge)](https://scorecard.dev/viewer/?uri=github.com/kartikey13kaushiq/loupe-code) [![Release](https://img.shields.io/github/v/release/kartikey13kaushiq/loupe-code)](https://github.com/kartikey13kaushiq/loupe-code/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Point at code and read what it means. Loupe is for people who review code they did not write, most of all code written by AI.
 
@@ -124,7 +124,7 @@ npm run package   # builds dist/ and loupe.vsix
 
 To add a check, edit `rules.mjs`. To add a grammar, add one line to `langs.mjs` and, if its names are unusual, one to `adapt.mjs`. A language without a grammar needs nothing.
 
-Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license. The parts it is built on are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and [CONTRIBUTING.md](CONTRIBUTING.md) tells how to help.
+Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license. The parts it is built on are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and [CONTRIBUTING.md](CONTRIBUTING.md) tells how to help. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## How accurate is it?
 

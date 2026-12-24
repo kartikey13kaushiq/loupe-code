@@ -30,7 +30,7 @@ test('the app refuses strangers', async () => {
   assert.equal((await call('state', {}, { 'x-loupe-key': 'wrong' })).status, 403);
   assert.equal((await fetch(`${base}/api/state`)).status, 403);
   const { port } = new URL(base);
-  const status = await new Promise((ok) => http.get({ host: '127.0.0.1', port, path: '/', headers: { host: 'evil.example' } }, (r) => ok(r.statusCode)));
+  const status = await new Promise((ok, no) => http.get({ host: '127.0.0.1', port, path: '/', agent: false, headers: { host: 'evil.example' } }, (r) => { r.resume(); r.on('end', () => ok(r.statusCode)); }).on('error', no));
   assert.equal(status, 403);
   for (const p of ['/../loupe.cjs', '/%2e%2e/loupe.cjs', '/..%2floupe.cjs', '/..%5cloupe.cjs']) assert.equal((await fetch(base + p)).status, 404, p);
   assert.equal((await call('file', { file: '../engine.test.mjs' })).status, 400);
