@@ -22,7 +22,9 @@ jobs:
       - name: Packages come from npm unchanged
         run: |
           npm ci --ignore-scripts
-          npm audit signatures
+          # npm's key server sometimes gives no answer. A wrong signature fails all three times.
+          for i in 1 2 3; do npm audit signatures && exit 0; sleep 20; done
+          exit 1
   dependencies:
     name: New dependencies in a pull request
     if: github.event_name == 'pull_request'

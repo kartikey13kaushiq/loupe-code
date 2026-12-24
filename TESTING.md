@@ -29,7 +29,7 @@ Loupe is young. This page says plainly what has been checked, so you know what t
 
 ## Not tested at all
 
-- **Mac.** The check exists, but GitHub's free Mac machines have been full and it has never run.
+- **Loupe inside VS Code on a Mac.** All automatic tests pass on an Intel Mac with macOS 26. Nobody has clicked through the extension on a Mac yet, and nothing has run on Apple silicon, because GitHub's free machines of that kind have been full.
 - **Linux desktop.** Only the automatic checks and the browser version of VS Code were run.
 - **Antigravity.** Built from Google's documentation, and tried only with a stand-in program.
 - **Copilot Chat's agent** with a real Copilot plan.

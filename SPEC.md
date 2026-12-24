@@ -568,7 +568,7 @@ Another AI planted one realistic mistake each in functions of projects Loupe was
 ### Not tested
 
 - The chat with a live AI. It was tested with a stand-in that returns fixed text, so the plumbing is checked but not how good the answers are.
-- Loupe on a Mac, and Cursor beyond installing it. On Windows the extension runs in VS Code with a real Claude Code sign-in; on Linux it was tested in code-server, a browser version of VS Code.
+- The extension used by hand on a Mac (the automatic tests pass on an Intel Mac), and Cursor beyond installing it. On Windows the extension runs in VS Code with a real Claude Code sign-in; on Linux it was tested in code-server, a browser version of VS Code.
 - Live sign-ins to Copilot, Codex or OpenCode. The real Copilot, Codex and OpenCode programs were run against a stand-in AI, which was offered no tools by any of them. Their model lists are the real ones.
 - Antigravity itself. It follows Google's documentation and was tested with a stand-in program.
 
