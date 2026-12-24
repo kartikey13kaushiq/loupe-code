@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dwell } from '../src/ui/walk.js';
+import { dwell, decided } from '../src/ui/walk.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-bin-')), log = path.join(dir, 'log');
 const skip = process.platform === 'win32';
@@ -48,4 +48,8 @@ test('AI programs: a strange model name never reaches a command line, and a fail
 test('The walk gives people time to read', () => {
   assert.ok(dwell({ text: 'x = 1' }) >= 2300); assert.ok(dwell({ text: 'is the user signed in and allowed to see this page?' }, 2) >= 5000);
   assert.ok(dwell({ text: 'word '.repeat(200) }, 1) <= 8000); assert.ok(dwell({ text: 'done' }, 0) >= 3600);
+});
+
+test('walk: code shown in the list of decisions is never read as a page', () => {
+  assert.equal(decided('a ? "x: <img src=x onerror=go()>" : b?', 'yes'), 'a ? &quot;x: &lt;img src=x onerror=go()&gt;&quot; : b: <b>yes</b>');
 });

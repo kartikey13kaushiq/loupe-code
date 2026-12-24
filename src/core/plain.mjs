@@ -23,7 +23,7 @@ export function statementAt(root, row, langId) {
   if (best) return best;
   // Middle of a multi-line statement: smallest statement-like node around the line.
   let n = root.descendantForPosition({ row, column: 0 }, { row, column: 1e4 });
-  while (n?.parent && !/statement|declaration|definition|assignment|clause|item$/.test(n.type)) n = n.parent;
+  while (n?.parent && !/statement|declaration|definition|assignment|clause|(?:item$)/.test(n.type)) n = n.parent;
   return n && n.parent ? n : null;
 }
 

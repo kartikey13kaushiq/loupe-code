@@ -12,6 +12,8 @@ const pic = (k) => `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden=
 const PACE = { slow: 1.7, normal: 1, fast: .5 };
 const kept = { get: () => { try { const p = localStorage.getItem('loupe.pace'); return PACE[p] ? p : 'normal'; } catch { return 'normal'; } }, set: (p) => { try { localStorage.setItem('loupe.pace', p); } catch { /* not kept */ } } };
 const wordsIn = (t) => (t.match(/[A-Z]?[a-z]+|[A-Z]+|\d+/g) ?? []).length;
+/** One line of "How you got here". Both parts come from the code being read, so both are escaped. */
+export const decided = (question, answer) => `${esc(question.replace(/\?$/, ''))}: <b>${esc(answer)}</b>`;
 /** Milliseconds to read one box before moving on. */
 export const dwell = (n, answers = 1) => { const t = 1500 + wordsIn(n.text) * 330; return answers > 1 ? Math.min(9500, Math.max(4200, t + 1400)) : answers ? Math.min(8000, Math.max(2300, t)) : Math.min(8000, Math.max(3600, t)); };
 
@@ -205,9 +207,9 @@ export function createWalk(flow, { ways, shape, at, ask, code }) {
       if (arrived && !moving) { const r = rest(n.id); if (r) put(...r); }
     }
     const line = n.line ? `<button class="link" data-l="${n.line}">line ${n.line}</button>` : '';
-    const asked = trail.filter((t) => t.by && outs.get(t.by.from).length > 1).map((t) => `${say(nodes.get(t.by.from)).replace(/\?$/, '')}: <b>${esc(name(t.by, outs.get(t.by.from)))}</b>`);
+    const asked = trail.filter((t) => t.by && outs.get(t.by.from).length > 1).map((t) => decided(say(nodes.get(t.by.from)), name(t.by, outs.get(t.by.from))));
     const kind = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Exit', fail: 'Exit with an error', try: 'Try', catch: 'It failed', step: 'Step' }[n.kind] ?? 'Step';
-    $('.walk-now').innerHTML = `<div class="walk-kind ${end ? n.kind === 'fail' ? 'bad' : 'good' : n.kind}">${kind} ${line}</div><code>${colour(say(n))}</code>${end && asked.length ? `<details class="walk-how"${asked.length < 4 ? ' open' : ''}><summary>How you got here</summary><ol>${asked.slice(-12).map((x) => `<li>${x.replace(/^[^:]*(?=: <b>)/, (t) => esc(t))}</li>`).join('')}</ol></details>` : ''}`;
+    $('.walk-now').innerHTML = `<div class="walk-kind ${end ? n.kind === 'fail' ? 'bad' : 'good' : n.kind}">${kind} ${line}</div><code>${colour(say(n))}</code>${end && asked.length ? `<details class="walk-how"${asked.length < 4 ? ' open' : ''}><summary>How you got here</summary><ol>${asked.slice(-12).map((x) => `<li>${x}</li>`).join('')}</ol></details>` : ''}`;
     $('.walk-pick').innerHTML = l.length > 1 && !moving ? l.map((e, i) => `<button data-e="${i}" class="${/^(no|if it fails|done)$/.test(e.label ?? '') ? 'no' : 'yes'}${waiting?.to === e ? ' next' : ''}"><kbd>${i + 1}</kbd>${esc(name(e, l))}${visits.get(e) ? '<small>tried</small>' : ''}</button>`).join('') : end && untried() >= 0 ? `<button data-r class="other">Try another way, from "${esc(say(nodes.get(trail[untried()].id)).slice(0, 34))}"</button>` : '';
     // While it plays, a bar shows how long is left, so nothing jumps without warning.
     $('.walk-left').innerHTML = waiting ? `<i style="animation-duration:${Math.round(waiting.ms)}ms"></i><span>${l.length > 1 ? `Next it tries "${esc(name(waiting.to, l))}". Or pick an answer yourself.` : end ? 'Then it goes back to try another way.' : 'Time to read. Then the next step.'}</span>` : '';

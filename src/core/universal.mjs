@@ -255,8 +255,8 @@ export function readAny(text, ext) {
       if (w && /^(if|unless)$/.test(w)) { r = ifChain(r, to, at, w, parent); continue; }
       if (w && /^(for|foreach|for each|while|until|loop|repeat|perform until|perform varying)$|^do$/.test(w) && (single > r || /^(for|foreach|while)/.test(w))) {
         const e = Math.min(single, to), inn = /^for(?:\s*each)?\s*\(?\s*(?:var|let|const|auto|val|my|dim)?\s*(?:[\w<>[\]]+\s+)?([\w$]+)\s+(?:in|of|as)\s+(.+?)\)?\s*(?:\{|do|:|loop)?\s*$/i.exec(t);
-        const v = mk(inn ? 'foreach_statement' : /^for|varying/.test(w) ? 'for_statement' : /^while|until/.test(w) ? 'while_statement' : 'loop_expression', at.s, L[e].e);
-        if (inn) { const a = at.s + t.indexOf(inn[1], word[0].length), b = at.s + t.indexOf(inn[2], inn[1].length + word[0].length); v.add(mk('identifier', a, a + inn[1].length), 'left'); const rg = mk('x_range', b, b + inn[2].length); calls(b, b + inn[2].length, rg); v.add(rg, 'right'); } else if (/^while|until/.test(w)) v.add(condOf(at, word[0].length), 'condition'); else calls(at.s + word[0].length, l.e, v);
+        const v = mk(inn ? 'foreach_statement' : /(?:^for)|varying/.test(w) ? 'for_statement' : /(?:^while)|until/.test(w) ? 'while_statement' : 'loop_expression', at.s, L[e].e);
+        if (inn) { const a = at.s + t.indexOf(inn[1], word[0].length), b = at.s + t.indexOf(inn[2], inn[1].length + word[0].length); v.add(mk('identifier', a, a + inn[1].length), 'left'); const rg = mk('x_range', b, b + inn[2].length); calls(b, b + inn[2].length, rg); v.add(rg, 'right'); } else if (/(?:^while)|until/.test(w)) v.add(condOf(at, word[0].length), 'condition'); else calls(at.s + word[0].length, l.e, v);
         const b = mk('block', L[Math.min(r + 1, e)].s, L[e].e); if (e > r) body(r + 1, e, b); parent.add(v.add(b, 'body')); r = e + 1; continue;
       }
       if (w && /^(switch|select|case|match|evaluate)$/.test(w) && (single > r || /^(when|case|\|)/i.test(L[r + 1]?.t ?? ''))) {

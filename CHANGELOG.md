@@ -13,6 +13,9 @@ First public release.
 - **Clearer names.** The four views are now Summary, Analogy, Flow and Full report. "Who calls it" is Call chain, "Watch out" is Risks, and risks are High, Medium or Low. In the terminal, `--mode` takes `summary`, `analogy`, `flow` or `full`; the old names still work.
 - With nothing selected, Loupe explains the function around the line, not the line alone.
 
+### Fixed
+- In the walk through a flowchart, "How you got here" could show HTML that was inside the code being read, instead of printing it as text. Scripts could not run.
+
 ### Added
 - Releases are built and signed by GitHub, with checksums and a list of every package used. `SECURITY.md` tells how to check a download and report a problem.
 - Automatic tests and security scans on every push, a list of the open source parts Loupe is built on, and this changelog.

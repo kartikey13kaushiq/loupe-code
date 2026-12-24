@@ -1,7 +1,7 @@
 // Helps the AI look in the right places, most of all a small one. The parser cannot tell whether these spots are wrong,
 // only that this is where mistakes usually hide: loops, joined conditions, neighbours in a list, and state shared between methods.
 import { isTestFile } from './langs.mjs';
-import { oneLine } from './parser.mjs';
+import { oneLine, literal } from './parser.mjs';
 
 const COMMENT = /^\s*(\/\/|\/?\*|#(?!\w)|--\s|<!--|"""|''')/;
 /** A line without its text in quotes and its trailing comment, so words in messages do not count as code. */
@@ -50,7 +50,7 @@ export function sharedState(ws, about) {
   }
   const out = [];
   for (const [n] of names) {
-    const re = CHANGE(n.replace(/[$#]/g, '\\$&')), by = [];
+    const re = CHANGE(literal(n)), by = [];
     for (const s of all) { if (/^(constructor|__init__|init|initialize)$/.test(s.name) || s.name === s.container) continue; const at = []; for (let k = s.start; k <= s.end; k++) if (re.test(codeOnly(lines[k - 1] ?? ''))) at.push(k); if (at.length) by.push({ s, at }); }
     if (by.length) out.push({ name: n, by });
   }
@@ -59,7 +59,7 @@ export function sharedState(ws, about) {
 
 /** How many values a call passes, or null when that cannot be read off the page (spread, several lines too long). */
 function passed(text, name) {
-  const at = new RegExp(`(?<![\\w$])${name.replace(/[$#]/g, '\\$&')}\\s*(?:<[^()]*>)?\\(`).exec(text); if (!at) return null;
+  const at = new RegExp(`(?<![\\w$])${literal(name)}\\s*(?:<[^()]*>)?\\(`).exec(text); if (!at) return null;
   let d = 0, n = 0, any = false;
   for (let i = at.index + at[0].length; i < text.length; i++) {
     const c = text[i];
@@ -78,7 +78,7 @@ export function oddities(ws, f, from, to) {
   for (const c of f.calls ?? []) { // a call that hands over less than the function can take
     const s = ws.byId.get(c.id), name = c.name.split(/[.#:]/).pop(); if (!s || s.kind === 'class' || !s.params?.length) continue;
     const ps = s.params.filter((p) => !/^(self|cls|this)$/.test(p.name));
-    for (const [n, l] of rows) if (n > from && new RegExp(`(?<![\\w$])${name.replace(/[$#]/g, '\\$&')}\\s*\\(`).test(l)) { const k = passed([l, ...rows.filter((r) => r[0] > n && r[0] < n + 8).map((r) => r[1])].join('\n'), name); if (k !== null && k < ps.length) add(n, `${name} can also take ${ps.slice(k).map((p) => p.name.replace(/^\W+/, '')).slice(0, 3).join(', ')}, but this call does not pass ${ps.length - k > 1 ? 'them' : 'it'}. What is different for the user because of that, and is the value at hand here?`); }
+    for (const [n, l] of rows) if (n > from && new RegExp(`(?<![\\w$])${literal(name)}\\s*\\(`).test(l)) { const k = passed([l, ...rows.filter((r) => r[0] > n && r[0] < n + 8).map((r) => r[1])].join('\n'), name); if (k !== null && k < ps.length) add(n, `${name} can also take ${ps.slice(k).map((p) => p.name.replace(/^\W+/, '')).slice(0, 3).join(', ')}, but this call does not pass ${ps.length - k > 1 ? 'them' : 'it'}. What is different for the user because of that, and is the value at hand here?`); }
   }
   const sets = new Map(); // the same thing set in two different ways
   for (const [n, l] of rows) { const m = /(?:^|[;{(\s])(?:(?:this|self|\w+)(?:\.|->))*#?(\w+)(?:["']{0,2}\])?\s*(\+=|-=|\*=|\|\|=|\?\?=|=(?![=>~]))/.exec(l); if (m && n > from) (sets.get(m[1]) ?? sets.set(m[1], []).get(m[1])).push([n, m[2]]); const q = /\[\s*["'](\w+)["']\s*\]\s*(\+=|-=|=(?!=))/.exec(all[n - 1] ?? ''); if (q) (sets.get(q[1]) ?? sets.set(q[1], []).get(q[1])).push([n, q[2]]); }
@@ -95,9 +95,9 @@ export function oddities(ws, f, from, to) {
     const own = [...ws.byId.values()].filter((x) => x.container === sym.container && x.kind !== 'class' && x.file.split('/').slice(0, -1).join('/') === f.file.split('/').slice(0, -1).join('/')), foreign = ws.symbolsIn(f.file).filter((x) => x.kind !== 'class' && x.container && x.container !== sym.container);
     const near = me ? [...ws.byId.values()].filter((x) => x.kind !== 'class' && !x.isTest && x.container && x.container !== sym.container && x.file.split('/').slice(0, -1).join('/') === f.file.split('/').slice(0, -1).join('/')).slice(0, 400) : [];
     if (me) for (const [n, l] of rows) for (const m of l.matchAll(new RegExp(`(?:\\bif\\b|\\bwhile\\b|\\bunless\\b|\\bnot\\b|!|&&|\\|\\|).*?\\b(?:${me})\\.(#?_?[a-z]\\w*)(?![\\w(.\\[])`, 'g'))) {
-      const k = m[1], set = new RegExp(`(?<![\\w$])${k.replace(/#/g, '\\#')}\\b["']?\\s*(?::[^=;,]+)?(?:=(?![=>])|:(?!:)|\\+\\+|\\?\\?=|\\|\\|=)`), hit = own.some((x) => { const t = x.file === f.file ? all : ws.read(x.file).split('\n'); return t.slice(x.start - 1, x.end).some((y) => set.test(codeOnly(y)) || new RegExp(`&\\w+\\.${k}\\b`).test(y)); });
+      const k = m[1], set = new RegExp(`(?<![\\w$])${literal(k)}\\b["']?\\s*(?::[^=;,]+)?(?:=(?![=>])|:(?!:)|\\+\\+|\\?\\?=|\\|\\|=)`), hit = own.some((x) => { const t = x.file === f.file ? all : ws.read(x.file).split('\n'); return t.slice(x.start - 1, x.end).some((y) => set.test(codeOnly(y)) || new RegExp(`&\\w+\\.${k}\\b`).test(y)); });
       if (hit || all.some((y, i) => set.test(codeOnly(y)) && !foreign.some((x) => x.start <= i + 1 && x.end >= i + 1)) || own.some((x) => (x.params ?? []).some((q) => q.name.replace(/^\W+/, '') === k))) continue;
-      const kin = near.find((x) => ws.read(x.file).split('\n').slice(x.start - 1, x.end).some((y) => new RegExp(`\\.${k.replace(/#/g, '\\#')}\\s*=(?!=)`).test(codeOnly(y)))); if (kin) add(n, `${k} is asked about here, but Loupe found no line in ${sym.container} that sets it, while ${kin.container} next door does set its own. When would it ever change?`);
+      const kin = near.find((x) => ws.read(x.file).split('\n').slice(x.start - 1, x.end).some((y) => new RegExp(`\\.${literal(k)}\\s*=(?!=)`).test(codeOnly(y)))); if (kin) add(n, `${k} is asked about here, but Loupe found no line in ${sym.container} that sets it, while ${kin.container} next door does set its own. When would it ever change?`);
     }
   }
   for (const [n, l] of rows) { // worked out, then never used
@@ -105,7 +105,7 @@ export function oddities(ws, f, from, to) {
     if (m && n > from && m[1] !== '_' && !/,\s*$/.test(l) && (body.match(new RegExp(`(?<![\\w$])${m[1]}(?![\\w$])`, 'g')) ?? []).length === 1 && !rows.some((r) => new RegExp(`[{$]\\{?${m[1]}\\b`).test(r[2]))) add(n, `${m[1]} is worked out here and then never used. Which line below was meant to use it?`);
     // a list taken over without a copy, and then changed
     const s = /(?:^|\s)(\w+)\s*:?=\s*((?:\w+\.)+#?\w+|\w+)\s*;?\s*$/.exec(l);
-    if (s && !/^(true|false|null|nil|None|undefined|\d+)$/.test(s[2]) && rows.some(([k, x]) => k > n && new RegExp(`\\bappend\\(\\s*${s[1]}\\b|\\b${s[1]}\\.(push|append|add|put|splice|sort|extend|update|insert|remove|clear|addAll)\\(`).test(x) || k > n && new RegExp(`\\b${s[2].replace(/\./g, '\\.')}\\.(push|append|add|splice|extend)\\(`).test(x))) add(n, `${s[1]} and ${s[2]} are the same list or object from here on, not a copy, and it is changed further down. Who else sees that change?`);
+    if (s && !/^(true|false|null|nil|None|undefined|\d+)$/.test(s[2]) && rows.some(([k, x]) => k > n && new RegExp(`\\bappend\\(\\s*${s[1]}\\b|\\b${s[1]}\\.(push|append|add|put|splice|sort|extend|update|insert|remove|clear|addAll)\\(`).test(x) || k > n && new RegExp(`\\b${literal(s[2])}\\.(push|append|add|splice|extend)\\(`).test(x))) add(n, `${s[1]} and ${s[2]} are the same list or object from here on, not a copy, and it is changed further down. Who else sees that change?`);
     if (/\{\s*\.\.\.[^{}]*,\s*\.\.\./.test(l)) add(n, `two objects are merged here, and the later one wins, even with values that are undefined. Is that the right way round?`);
     const u = /\b(\w*(?:Seconds|Secs?|_s|Millis|Ms|_ms|Minutes|Bytes|Kb|Mb))\b/.exec(l), other = u && /[<>]=?|[-+]/.test(l) && /\b([a-z]\w+)\s*(?:[<>]=?|[-+])\s*\w*|\w+\s*(?:[<>]=?|[-+])\s*([a-z]\w+)\b/.exec(l)?.slice(1).find((x) => x && x !== u[1]);
     if (other) { const made = rows.find(([k, x]) => k < n && new RegExp(`\\b${other}\\s*(?::[^=]+)?=.*\\b(1000|1_000|1024|60|3600)\\b`).test(x)); if (made) add(n, `${other} was multiplied or divided on L${made[0]} (\`${show(made[0])}\`), and here it meets ${u[1]}. Are both in the same unit?`); }

@@ -46,7 +46,7 @@ export function buildFlow(fnNode, langId, most = MAX_NODES) {
     for (let s of stmts) {
       const mark = /^labeled_statement$/.test(s.type) ? (field(s, 'label') ?? s.namedChildren[0])?.text : null;
       if (mark && gotos.has(mark)) { open = [...open, ...gotos.get(mark)]; gotos.delete(mark); plain = null; }
-      if (!open.length) { if (/^goto|label/.test(s.type) || gotos.size) continue; return open; } // nothing after a return is reachable
+      if (!open.length) { if (/(?:^goto)|label/.test(s.type) || gotos.size) continue; return open; } // nothing after a return is reachable
       if (s.type === 'goto_statement') { const to = (field(s, 'label') ?? s.namedChildren[0])?.text; gotos.set(to, [...(gotos.get(to) ?? []), ...open.map((o) => ({ ...o, label: o.label || `go to ${to}` }))]); open = []; continue; }
       if (nodes.length >= most) { truncated ||= add('step', '… more steps', s); if (open.some((o) => o.id !== truncated.id)) { link(open.filter((o) => o.id !== truncated.id), truncated); open = out(truncated); } return open; }
       if (s.type === 'expression_statement' && /^(if|match|for|while|loop|return|break|continue|when|switch|try|throw)_expression$|^(break|next|yield|switch_statement|if_statement|try_statement)$/.test(s.namedChildren[0]?.type ?? '')) s = s.namedChildren[0];
@@ -94,7 +94,7 @@ export function buildFlow(fnNode, langId, most = MAX_NODES) {
       if (langId === 'kotlin' && /^call/.test(t) && /\breturn\b(?!@)|\bthrow\b/.test(s.text)) {
         const lam = [...s.namedChildren].reverse().flatMap((x) => [x, ...x.namedChildren]).find((x) => x.type === 'lambda' || x.type === 'arrow_function' || cfg.lambdas.has(x.type));
         const b = lam && (field(lam, 'body') ?? lam);
-        if (b && /^(synchronized|run|let|also|apply|with|use|withLock|repeat|forEach)\b|\.(let|run|also|apply|use|withLock)\s*\{/.test(s.text)) { const n = add('step', oneLine(s.text.split('{')[0], 60), s); n.end = n.line; link(open, n); open = seq(kids(b), out(n)); plain = null; continue; }
+        if (b && /(?:^(synchronized|run|let|also|apply|with|use|withLock|repeat|forEach)\b)|\.(let|run|also|apply|use|withLock)\s*\{/.test(s.text)) { const n = add('step', oneLine(s.text.split('{')[0], 60), s); n.end = n.line; link(open, n); open = seq(kids(b), out(n)); plain = null; continue; }
       }
       if (/^(kotlin|ruby)$/.test(langId)) { const r = runsBlock(s, open); if (r) { open = r; plain = null; continue; } }
       const special = step(s, s.type, open);

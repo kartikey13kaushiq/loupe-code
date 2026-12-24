@@ -94,6 +94,8 @@ function onlyScripts(text) {
 export const line = (n) => n.startPosition.row + 1;
 export const endLine = (n) => n.endPosition.row + (n.endPosition.column === 0 && n.endPosition.row > n.startPosition.row ? 0 : 1);
 export const field = (n, f) => n.childForFieldName(f);
+/** A name as it is, safe to put inside a pattern. */
+export const literal = (s) => s.replace(/[\\^$.*+?()[\]{}|#]/g, '\\$&');
 export const oneLine = (s, max = 90) => {
   const t = s.replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max - 1) + '…' : t;

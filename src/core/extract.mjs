@@ -1,6 +1,6 @@
 // Turns one file's syntax tree into plain data: symbols, calls, imports, variable types, parent types.
 import { NEUTRAL, cfgOf, isTestFile, isPage } from './langs.mjs';
-import { walk, line, endLine, field, oneLine } from './parser.mjs';
+import { walk, line, endLine, field, oneLine, literal } from './parser.mjs';
 
 const MEMBER = {
   member_expression: ['object', 'property'], attribute: ['object', 'attribute'], selector_expression: ['operand', 'field'],
@@ -206,7 +206,7 @@ export function extract(root, file, langId, loose) {
         if (langId === 'csharp') call.generic = />$/.test((field(node, 'function') ?? node).text.trim());
         call.pos = spot(node, args, c.name);
         calls.push(call);
-        if (/^(call|apply)$/.test(c.name) && /^[\w$.]+$/.test(c.recv ?? '') && /javascript|typescript|tsx/.test(langId)) { const i = c.recv.lastIndexOf('.'), name = c.recv.slice(i + 1), pos = spot(node, null, name); calls.push({ ...call, name, recv: i > 0 ? c.recv.slice(0, i) : null, argc: null, argNames: null, pos: pos && [node.startPosition.row, node.startPosition.column + node.text.search(new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$&')}\\s*\\??\\.(call|apply)\\b`))] }); } // check.call(this, x) runs check
+        if (/^(call|apply)$/.test(c.name) && /^[\w$.]+$/.test(c.recv ?? '') && /javascript|typescript|tsx/.test(langId)) { const i = c.recv.lastIndexOf('.'), name = c.recv.slice(i + 1), pos = spot(node, null, name); calls.push({ ...call, name, recv: i > 0 ? c.recv.slice(0, i) : null, argc: null, argNames: null, pos: pos && [node.startPosition.row, node.startPosition.column + node.text.search(new RegExp(`(?<![\\w$])${literal(name)}\\s*\\??\\.(call|apply)\\b`))] }); } // check.call(this, x) runs check
         if (langId === 'ruby' && /^(send|public_send|__send__)$/.test(c.name)) { const m = /^\(?\s*:(\w+[?!]?)/.exec(args?.text ?? ''); if (m) calls.push({ ...call, name: m[1], argc: Math.max(0, (call.argc ?? 1) - 1), argNames: null }); }
         if (c.name === 'require' && !c.recv && args) {
           // const send = require('send')  and  const { join } = require('path')
@@ -336,7 +336,7 @@ function collectType(node, langId, types, owner) {
       if (f1 && (langId === 'go' || (langId === 'rust' && !made))) types.push({ name, via: f1[2], recv: f1[1] ?? null, start: owner?.start ?? 0, end: owner?.end ?? 1e9 }); else if (made) push(name, made);
       return;
     }
-    case 'declaration': { const ty = field(node, 'type'); if (ty) for (const d of node.namedChildren) if (/declarator|identifier$/.test(d.type) && d.id !== ty.id) { let x = d; while (field(x, 'declarator')) x = field(x, 'declarator'); if (ty.text !== 'auto') push(x.text.replace(/^[*&\s]+/, ''), ty.text); } return; } // C++
+    case 'declaration': { const ty = field(node, 'type'); if (ty) for (const d of node.namedChildren) if (/declarator|(?:identifier$)/.test(d.type) && d.id !== ty.id) { let x = d; while (field(x, 'declarator')) x = field(x, 'declarator'); if (ty.text !== 'auto') push(x.text.replace(/^[*&\s]+/, ''), ty.text); } return; } // C++
     case 'field_declaration': case 'local_variable_declaration': case 'variable_declaration': {
       const ty = field(node, 'type');
       if (!ty) return;
