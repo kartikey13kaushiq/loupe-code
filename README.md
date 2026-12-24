@@ -15,7 +15,11 @@ No VS Code? Drag a project folder onto **Open Loupe.bat**. Loupe opens in your b
 
 - **Highlight and exits.** The code being explained is highlighted. An arrow marks where it starts, and every place it can be left: each `return`, each error, and the end. Press **Ctrl+Alt+N** to walk from one to the next, and **Esc** to clear the marks. Rest the mouse on the entry line to see who calls it.
 - **Walk through it.** Press the button on any function. A lens travels the flowchart and the matching line lights up in your code. Press Play to watch it find every way out at reading pace, with Slow, Normal and Fast, or answer each question yourself. Click any box to see how the code gets there. It follows the chart; it never runs your code.
-- **The map.** Who uses a function, and what it relies on, as threads through a lens. Click a name to move there.
+- **The map.** Who uses a function, and what it relies on, as threads through a lens. Click a name to move there: the code opens and Loupe explains it.
+- **Called by a framework?** When Spring, Flask, React, Go's web server and others call the function, Loupe says who, when, and what connects it: the label, the address, or the settings file. Click any label or library name for a popup with what it means, where else it is used, and a link to the official documentation.
+- **Who calls it, all the way up.** Every caller with the exact line. Open a row to see who calls that one, or press **Follow all the way up** to reach the web request, command or program start.
+- **Ask about one thing.** Rest the mouse on any sentence in Loupe and click the chat icon, or right-click a line of code and pick **Ask about this line**. You chat with the AI you chose. **Continue in chat** hands the question to Claude Code or Copilot.
+- **Your path.** Every step you take becomes a dot at the top. Rest on a dot to see where it was and how you got there, click it to go back, or open **Map of my path** to see the whole tree. Going back never asks the AI again.
 - **The Loupe agent.** Click the Loupe icon in the left bar, then **Open the Loupe agent** (or press **Ctrl+Alt+G**). It walks you through the project step by step, in Claude Code or in Copilot Chat. The first message is filled in for you: press Enter. In Claude Code you can also type `/loupe`; in Copilot Chat, pick **Loupe** in the agent list.
 - **Explore with Loupe.** Right-click any file or folder. You see who uses it and what it needs as threads through a lens, and what is inside as tiles. Point at a tile to see what it uses. Click a folder or file to go in, or a function to have it explained next to its code.
 - **Checked by your editor.** Loupe asks the language tools you already have (Java, Python, C#, TypeScript and so on) to confirm its links. Those links say "checked". Without such a tool, Loupe relies on its own reading.
@@ -61,6 +65,7 @@ Here the assistant you are already talking to writes the explanation, using Loup
 - "Use loupe to review my changes"
 - "Use loupe to explore the `src/orders` folder"
 - "Who uses `UserService.save`?"
+- "Show the call chain of `UserService.save` up to the web request"
 - "Which edge cases are not tested in `billing.ts`?"
 
 Install.bat sets up Claude Code. In VS Code, Copilot sees Loupe once the extension is installed. For anything else, add:
@@ -90,7 +95,7 @@ node dist/loupe.cjs explain src/app.py:10-40 --json   # just the facts, no AI
   - Vue, Svelte, Astro and HTML pages: the script inside is read, and names used in the page count as uses.
   - Settings and data files (JSON, YAML, CSS and so on) get a sentence per line.
 - If a grammar trips over unusual syntax, the universal reader fills the hole.
-- Callers are found by reading the code, not running it. Calls made through reflection, string names or framework magic can be missed. Uncertain links say "likely". When other places call something with the same name and Loupe cannot tell which one is meant, it says so and lists them.
+- Callers are found by reading the code, not running it. Calls made through reflection or string names can be missed. Calls from a framework are recognised by labels, parent classes, known names and settings files. When Loupe is not certain it says "Probably", and when it does not know the framework it says nothing. Uncertain links say "likely". When other places call something with the same name and Loupe cannot tell which one is meant, it says so and lists them.
 - "No test found" means no test calls the code, directly or through up to two other functions. It is not a coverage report.
 - Notes marked "confirmed by a check" come from fixed rules. Notes marked "the AI's view" can be wrong. Line numbers that do not exist are crossed out.
 

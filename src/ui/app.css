@@ -91,3 +91,6 @@ dialog h2 { margin: 0 0 8px; font-size: 21px; } dialog label { display: block; m
 #tree .dir:hover + .peek, #tree button.peek:is(:hover, :focus-visible) { opacity: 1; } @media (hover: none) { #tree button.peek { opacity: 1; } }
 
 .ln.walked { background: color-mix(in srgb, var(--brass) 42%, var(--sheet)) !important; box-shadow: inset 5px 0 0 var(--brass); transition: background .2s; }
+
+.ln { position: relative; } .line-ask { width: 19px; height: 19px; left: 3px; top: 1px; box-shadow: none; }
+#card { position: absolute; } body.docked #card { position: relative; }

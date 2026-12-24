@@ -8,8 +8,8 @@
   --ask: color-mix(in srgb, #c08a26 16%, var(--sheet)); --good-tint: color-mix(in srgb, #2f9e62 16%, var(--sheet)); --bad-tint: color-mix(in srgb, #d1493f 16%, var(--sheet));
 }
 body { font-family: var(--vscode-font-family); }
-html, body { height: 100%; margin: 0; padding: 0; } [hidden] { display: none !important; }
-#card { height: 100%; } #page { height: 100%; overflow: auto; display: block; padding: 20px 24px; box-sizing: border-box; }
+html, body { height: 100%; margin: 0; padding: 0; } body { display: flex; flex-direction: column; } [hidden] { display: none !important; }
+#card { flex: 1; min-height: 0; } #page { flex: 1; min-height: 0; overflow: auto; display: block; padding: 20px 24px; box-sizing: border-box; }
 #page h2 { font-size: 22px; margin: 0 0 6px; } #page h3 { font-size: 15px; margin: 22px 0 4px; } #page .v-body { padding: 0; overflow: visible; }
 #page table { border-collapse: collapse; width: 100%; } #page :is(td, th) { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
 #hello { padding: 24px; line-height: 1.6; max-width: 52ch; }

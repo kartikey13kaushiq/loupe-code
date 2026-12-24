@@ -2,24 +2,36 @@
 import { parseSections, renderMd, esc } from './md.js';
 import { createWalk } from './walk.js';
 import { drawMap } from './map.js';
+import { drawChain } from './chain.js';
+import { createChat } from './chat.js';
+import { callerHtml, createPopup, wordsHtml } from './words.js';
 
 export const MODE_NAMES = { simple: 'Simple', kid: '10-year-old', diagram: 'Diagram', all: 'All' };
 const LEVEL = { high: 'Serious', medium: 'Worth fixing', low: 'Minor' };
 
-/** host: { explain(req, onEvent) -> stop, goto(file, start, end), copy(text), chooseAi() } */
+/** host: { explain(req, onEvent) -> stop, goto(file, start, end), inspect(file, line, how), callers(file, line), chat(req, on), starters(req), docs?(file, line, name), copy(text), chooseAi() } */
 export function createView(el, host) {
-  let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0, walk = null, walkSoon = false, mapped = null;
-  function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false, check: null, found: [], second: null }; }
+  let facts = null, mode = 'simple', stop = null, state = fresh(), labelsPlain = true, drawn = '', run = 0, walk = null, walkSoon = false, mapped = null, way = 0, chained = null, chainOff = null, later = null;
+  const kept = new Map(); // finished answers, so going back costs nothing
+  const keptKey = () => `${mode}|${facts.file}|${facts.start}|${facts.end}|${facts.code}`;
+  function fresh() { return { text: '', ai: null, busy: false, error: null, noAi: false, cached: false, check: null, found: [], second: null, idle: false }; }
+  const chat = createChat(el, { chat: host.chat, starters: host.starters, handover: host.handover }, () => facts);
+  const pop = createPopup(el, { docs: host.docs, ask: (w) => chat.open({ word: w }) }, () => facts);
+  const inspect = (file, line, how) => { way = how === 'called by' ? -1 : how === 'calls' ? 1 : 0; pop.close(); host.inspect(file, line, how); };
 
   el.addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-do],[data-line],[data-file]');
+    const b = ev.target.closest('[data-do],[data-line],[data-file],[data-in-file],[data-word]');
     if (!b) return;
+    if (b.dataset.word) return pop.word(b, b.dataset.word);
+    if (b.dataset.inFile) return inspect(b.dataset.inFile, +b.dataset.at, b.dataset.how);
     if (b.dataset.file) return host.goto(b.dataset.file, +b.dataset.at, +(b.dataset.to || b.dataset.at));
     if (b.dataset.line) return host.goto(facts?.file, +b.dataset.line, +(b.dataset.to || b.dataset.line));
     const act = b.dataset.do;
     if (act === 'mode') { mode = b.dataset.mode; host.onMode?.(mode); start(); }
     if (act === 'walk') { walkSoon = true; mode = 'diagram'; host.onMode?.(mode); start(); }
     if (act === 'again') start(true);
+    if (act === 'now') start();
+    if (act === 'ask') chat.open();
     if (act === 'ai') host.chooseAi();
     if (act === 'stop') { stop?.(); state.busy = false; render(); }
     if (act === 'labels') { labelsPlain = !labelsPlain; drawn = ''; render(); }
@@ -28,31 +40,34 @@ export function createView(el, host) {
   });
   el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { const f = el.querySelector('figure.big'); if (f) { f.classList.remove('big'); ev.stopPropagation(); } } });
 
-  function start(again = false) {
-    stop?.();
+  function start(again = false, wait = 0) {
+    stop?.(); stop = null; clearTimeout(later);
     walk?.stop(); walk = null; mapped = null;
-    const id = ++run;
-    state = { ...fresh(), busy: true };
+    const id = ++run, old = !again && kept.get(keptKey());
+    state = old ? { ...old } : { ...fresh(), busy: wait !== null, idle: wait === null };
     drawn = '';
     el.querySelectorAll('.slot').forEach((f) => f.replaceChildren());
     render();
-    stop = host.explain({ file: facts.file, start: facts.start, end: facts.end, mode, fresh: again }, (e) => {
+    if (old || wait === null) return;
+    // Moving quickly through a chain should not start an AI answer at every stop.
+    const key = keptKey(), begin = () => { stop = host.explain({ file: facts.file, start: facts.start, end: facts.end, mode, fresh: again }, (e) => {
       if (id !== run) return;
       if (e.ai) state.ai = e.ai;
       if (e.t) state.text += e.t;
       if (e.second) state.second = e.second;
       if (e.noAi) { state.noAi = true; state.busy = false; }
       if (e.error) { state.error = e.error; state.busy = false; }
-      if (e.done) { state.busy = false; state.cached = e.cached; state.check = e.check ?? null; state.found = e.found ?? []; if (e.text) state.text = e.text; }
+      if (e.done) { state.busy = false; state.cached = e.cached; state.check = e.check ?? null; state.found = e.found ?? []; if (e.text) state.text = e.text; kept.set(key, { ...state, cached: true }); if (kept.size > 80) kept.delete(kept.keys().next().value); }
       schedule();
-    });
+    }); };
+    if (wait) later = setTimeout(begin, wait); else begin();
   }
   let queued = false;
   function schedule() { if (queued) return; queued = true; setTimeout(() => { queued = false; render(); }, 60); }
 
   const md = (t) => renderMd(t, { total: facts.total });
-  const place = (c) => `<li><button class="link" data-file="${esc(c.file)}" data-at="${c.line}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.how === 'value' ? ', passes it along' : c.how === 'type' ? ', names it' : ''}${c.checked ? ', <b class="sure" title="Checked by the language tools of your editor">checked</b>' : c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
-  const few = (list, n, title, total = list.length) => list.length ? `<div class="fact"><h4>${title}</h4><ul>${list.slice(0, n).map(place).join('')}</ul>${list.length > n ? `<details><summary>${total - n} more</summary><ul>${list.slice(n).map(place).join('')}</ul></details>` : ''}</div>` : '';
+  const place = (c, way2 = 'calls') => `<li><button class="link" data-in-file="${esc(c.file)}" data-at="${c.line}" data-how="${way2}">${esc(c.name)}</button> <span class="where">${esc(c.file)}:${c.line}${c.how === 'value' ? ', passes it along' : c.how === 'type' ? ', names it' : ''}${c.checked ? ', <b class="sure" title="Checked by the language tools of your editor">checked</b>' : c.sure === false ? ', likely' : ''}${c.via ? `, through ${esc(c.via)}` : ''}</span></li>`;
+  const few = (list, n, title, total = list.length, way2 = 'calls') => list.length ? `<div class="fact"><h4>${title}</h4><ul>${list.slice(0, n).map((c) => place(c, way2)).join('')}</ul>${list.length > n ? `<details><summary>${total - n} more</summary><ul>${list.slice(n).map((c) => place(c, way2)).join('')}</ul></details>` : ''}</div>` : '';
 
   /** Every place the code can be left. The same lines are marked in the editor. */
   function waysHtml() {
@@ -76,11 +91,12 @@ export function createView(el, host) {
       add('does', 'What it does', s['what it does'] && md(s['what it does']));
       const names = (l) => l.map((n) => `<button class="link" data-line="${n.line}"><code>${esc(n.name)}</code></button> <span class="where">line ${n.line}</span>`).join(', ');
       const flow = [f.needs.length ? `<p class="flowline">Uses ${names(f.needs)} from above.</p>` : '', f.changes.length ? `<p class="flowline">Sets ${names(f.changes)}, used further down.</p>` : ''].join('');
-      const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.maybeTotal && !f.symbol.isTest && f.symbol.kind !== 'class' ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
+      const nobody = f.parsed && f.symbol && !f.calledBy.length && !f.maybeTotal && !f.symbol.isTest && f.symbol.kind !== 'class' && !f.framework?.caller ? `<p class="quiet">${f.tests.length ? 'Only tests call this.' : 'Nothing in this codebase calls it by name.'}${f.symbol.tags.length ? ' Its label suggests a framework does.' : ' It may be an entry point, or unused.'}</p>` : '';
       const seen = [...f.calledBy, ...f.calls], sure = seen.filter((c) => c.checked).length;
       const by = sure ? `<p class="quiet">${sure === seen.length ? 'Every link here was' : `${sure} of ${seen.length} links here were`} checked by your editor.${sure < seen.length ? ' Loupe worked out the rest by reading the code.' : ''}</p>` : '';
-      const map = f.symbol && (f.calledBy.length || f.calls.length) ? '<div class="slot" data-slot="map"></div>' : '';
-      add('fits', 'How it fits', [by, s['how it fits'] && md(s['how it fits']), flow, map, map ? '' : few(f.calledBy, 4, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map(place).join('')}</ul></details>` : '', f.selfCall ? `<p>It calls itself on <button class="link" data-line="${f.selfCall}">line ${f.selfCall}</button>.</p>` : '', map ? `<details><summary>As a list, with every line</summary>${few(f.calledBy, 25, `Used by${f.symbol ? ` (${f.calledByTotal})` : ''}`, f.calledByTotal)}${few(f.calls, 25, 'Relies on')}</details>` : few(f.calls, 4, 'Relies on'), f.unclear?.length ? `<details class="maybe"><summary>${f.unclear.length} ${f.unclear.length === 1 ? 'call here' : 'calls here'} Loupe cannot follow for certain.</summary><ul>${f.unclear.map((u) => `<li><code>${esc(u.name)}</code> on <button class="link" data-line="${u.at}">line ${u.at}</button> <span class="where">may be ${u.could.map((x) => `${esc(x.name)} (${esc(x.file)}:${x.line})`).join(' or ')}${u.total > u.could.length ? ` or ${u.total - u.could.length} more` : ''}</span></li>`).join('')}</ul></details>` : ''].filter(Boolean).join(''));
+      const map = f.symbol && (f.calledBy.length || f.calls.length || f.framework?.caller) ? '<div class="slot" data-slot="map"></div>' : '';
+      add('fits', 'How it fits', [callerHtml(f), s['how it fits'] && md(s['how it fits']), flow, map, by, f.symbol ? '' : few(f.calledBy, 4, 'Used by', f.calledByTotal, 'called by'), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map((c) => place(c, 'called by')).join('')}</ul></details>` : '', f.selfCall ? `<p>It calls itself on <button class="link" data-line="${f.selfCall}">line ${f.selfCall}</button>.</p>` : '', map && f.calls.length ? `<details><summary>What it relies on, as a list</summary>${few(f.calls, 25, 'Relies on')}</details>` : few(f.calls, 4, 'Relies on'), f.unclear?.length ? `<details class="maybe"><summary>${f.unclear.length} ${f.unclear.length === 1 ? 'call here' : 'calls here'} Loupe cannot follow for certain.</summary><ul>${f.unclear.map((u) => `<li><code>${esc(u.name)}</code> on <button class="link" data-line="${u.at}">line ${u.at}</button> <span class="where">may be ${u.could.map((x) => `${esc(x.name)} (${esc(x.file)}:${x.line})`).join(' or ')}${u.total > u.could.length ? ` or ${u.total - u.could.length} more` : ''}</span></li>`).join('')}</ul></details>` : '', wordsHtml(f)].filter(Boolean).join(''));
+      if (f.symbol && (f.calledByTotal || f.testsTotal)) add('chain', 'Who calls it, all the way up', '<div class="slot" data-slot="chain"></div>');
       add('ways', 'Way in and ways out', waysHtml());
       add('idea', 'The idea behind it', s['the idea behind it'] && md(s['the idea behind it']));
       add('risks', 'Watch out', risks(s['watch out']));
@@ -98,7 +114,7 @@ export function createView(el, host) {
       const flow = f.diagrams.flow, own = /```mermaid\s*([^]*?)```/.exec(sec.picture ?? '')?.[1];
       if (flow || own) out.push(`<section data-id="flow"><h3>How it runs</h3><div class="slot" data-slot="flow"></div>${flow ? `<p class="under">${flow && sec.labels ? `<button class="link" data-do="labels">${labelsPlain ? 'Show the code in the boxes' : 'Show plain words in the boxes'}</button>` : ''}<span class="where">Drawn from the code itself.${f.flow?.truncated ? ' Long function: the last steps are left out.' : ''}</span></p>` : '<p class="under"><span class="where">Drawn by the AI.</span></p>'}</section>`);
       add('reading', 'Reading the picture', sec['reading the picture'] && md(sec['reading the picture']));
-      if (mode === 'diagram' && (f.calledBy.length || f.calls.length)) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="map"></div></section>');
+      if (mode === 'diagram' && (f.calledBy.length || f.calls.length || f.framework?.caller)) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="map"></div></section>');
       if (!flow && !own && !f.diagrams.fit && !state.busy) out.push('<p class="quiet">There is nothing to draw for this selection. Select a whole function.</p>');
     }
     return out.join('');
@@ -141,10 +157,11 @@ export function createView(el, host) {
   function status() {
     if (state.error) return `<div class="note bad"><p>${esc(state.error)}</p><button class="link" data-do="again">Try again</button> <button class="link" data-do="ai">Choose another AI</button></div>`;
     if (state.noAi) return `<div class="note"><p>${mode === 'kid' ? 'The 10-year-old version needs an AI.' : 'This is what Loupe can tell on its own. Connect an AI for the full story.'}</p><button class="link" data-do="ai">Choose an AI</button></div>`;
+    if (state.idle) return '<div class="note"><p>The AI has not explained this one yet.</p><button class="link" data-do="now">Explain it</button></div>';
     if (state.busy && !state.text) return `<div class="note wait" role="status"><span class="dot"></span>${state.ai ? `${esc(state.ai)} is reading the code` : 'Reading the code'}</div>`;
     if (state.second === 'failed') return '<p class="where">The second look for mistakes did not work this time. The rest of the answer is complete.</p>';
     const c = state.text && !state.busy && state.check, n = c ? c.lines + c.places + c.names : 0;
-    if (c?.wrong.length) return `<div class="note doubt"><p><b>Not found in the code.</b> The AI mentions ${c.wrong.length > 1 ? 'things' : 'something'} Loupe cannot find, so be careful with ${c.wrong.length > 1 ? 'those parts' : 'that part'}:</p><ul>${c.wrong.slice(0, 6).map((w) => `<li><code>${esc(w.what.replace(/`/g, ''))}</code>: ${esc(w.why)}</li>`).join('')}</ul></div>`;
+    if (c?.wrong?.length) return `<div class="note doubt"><p><b>Not found in the code.</b> The AI mentions ${c.wrong.length > 1 ? 'things' : 'something'} Loupe cannot find, so be careful with ${c.wrong.length > 1 ? 'those parts' : 'that part'}:</p><ul>${c.wrong.slice(0, 6).map((w) => `<li><code>${esc(w.what.replace(/`/g, ''))}</code>: ${esc(w.why)}</li>`).join('')}</ul></div>`;
     if (n) return `<p class="where checked">Loupe looked up the ${n} line number${n > 1 ? 's' : ''} and names in this answer. All of them exist. Whether the story is right is still yours to judge.</p>`;
     return '';
   }
@@ -165,10 +182,13 @@ export function createView(el, host) {
     body.innerHTML = sections() + status();
     el.querySelectorAll('.slot').forEach((s) => { if (keep[s.dataset.slot]) s.append(keep[s.dataset.slot]); });
     body.scrollTop = top;
-    set('.v-foot', `<button class="solid" data-do="copy">Copy</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
+    set('.v-foot', `<button class="solid" data-do="copy">Copy</button><button class="link" data-do="ask">Ask about it</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
     if (mode === 'diagram' || mode === 'all') draw();
     const spot = el.querySelector('[data-slot=map]');
-    if (spot && mapped !== facts) { mapped = facts; spot.replaceChildren(document.createElement('div')); drawMap(spot.firstChild, facts, { goto: (file, line) => host.goto(file, line, line), look: host.look }); }
+    if (spot && mapped !== facts) { mapped = facts; spot.replaceChildren(document.createElement('div')); drawMap(spot.firstChild, facts, { way, inspect, why: pop.why, chain: () => el.querySelector('[data-slot=chain]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }); way = 0; }
+    const ch = el.querySelector('[data-slot=chain]');
+    if (ch && (chained !== keptKey() || !ch.firstChild)) { chained = keptKey(); chainOff?.(); const d = document.createElement('div'); ch.replaceChildren(d); chainOff = drawChain(d, facts, { callers: host.callers, inspect, goto: (file, line) => host.goto(file, line, line), why: pop.why }); }
+    chat.mount();
   }
   function set(q, html) { const n = el.querySelector(q); if (n.__h !== html) { n.innerHTML = html; n.__h = html; } }
 
@@ -211,8 +231,10 @@ export function createView(el, host) {
 
   return {
     update(f) { if (!facts || f.file !== facts.file || f.start !== facts.start || f.end !== facts.end) return; facts = f; schedule(); }, // better facts came in; the words stay
-    show(f, m) { facts = f; if (m) mode = m; el.querySelector('.v-body')?.scrollTo(0, 0); start(); },
-    close() { stop?.(); walk?.stop(); walk = null; run++; facts = null; },
+    /** wait: how long to hold the AI back, null for not at all until asked. */
+    show(f, m, { wait = 0 } = {}) { const same = facts && f.file === facts.file && f.symbol?.id === facts.symbol?.id; facts = f; if (!same) chat.moved(); pop.close(); if (m) mode = m; el.querySelector('.v-body')?.scrollTo(0, 0); start(false, wait); },
+    ask(what) { render(); chat.open(what); },
+    close() { stop?.(); clearTimeout(later); chat.moved(); pop.close(); chainOff?.(); chained = null; walk?.stop(); walk = null; run++; facts = null; },
     get facts() { return facts; }, get mode() { return mode; }, asText,
   };
 }

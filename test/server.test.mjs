@@ -100,7 +100,7 @@ test('MCP: tools answer with facts and a format, and errors are readable', async
   const c = new Client({ name: 't', version: '1' });
   await c.connect(new StdioClientTransport({ command: process.execPath, args: [bin, 'mcp', root], env: cleanEnv }));
   const call = async (name, args) => { const r = await c.callTool({ name, arguments: args }); return { t: r.content[0].text, bad: r.isError }; };
-  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['codebase_overview', 'explain_code', 'explain_snippet', 'explore_folder', 'review_changes', 'test_gaps', 'who_uses']);
+  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['call_chain', 'codebase_overview', 'explain_code', 'explain_snippet', 'explore_folder', 'review_changes', 'test_gaps', 'who_uses']);
   assert.match((await c.callTool({ name: 'explore_folder', arguments: { path: '' } })).content[0].text, /Inside:[^]*What is inside/);
   assert.equal((await c.listPrompts()).prompts.length, 4);
   try {
@@ -111,6 +111,7 @@ test('MCP: tools answer with facts and a format, and errors are readable', async
   r = await call('explain_code', { file: '../../package.json' }); assert.ok(r.bad && /outside/.test(r.t));
   r = await call('explain_snippet', { code: 'def f(a):\n    return a[0]\n' }); assert.match(r.t, /f, L1-2|The code to explain: L1-2/);
   r = await call('who_uses', { name: 'OrderServiceImpl.place' }); assert.match(r.t, /OrderController.create/);
+  r = await call('call_chain', { name: 'OrderServiceImpl.place' }); assert.match(r.t, /<- OrderController\.create/);
   r = await call('who_uses', { name: 'Store.flush', workspace: path.join(import.meta.dirname, 'shapes') }); assert.match(r.t, /no certain caller/); assert.match(r.t, /Cannot tell: 1 more place calls .*unsure\.js:8/);
   r = await call('test_gaps', { file: 'shop/pricing.py' }); assert.match(r.t, /average .*NO TESTS FOUND/); assert.match(r.t, /total .*50/);
   r = await call('codebase_overview', {}); assert.match(r.t, /Corner Shop/);

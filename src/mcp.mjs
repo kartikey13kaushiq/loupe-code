@@ -119,6 +119,7 @@ export async function startMcp(defaultRoot, version) {
       const f = await e.facts(h.file, h.start, h.end);
       o.push(`${f.symbol?.name ?? h.name} (${h.file}:${h.start}-${h.end})\n  ${h.signature}`);
       o.push(`  Used by (${f.calledByTotal}): ${f.calledBy.map((c) => `${c.name} ${c.file}:${c.line}${c.sure ? '' : ' (likely)'}`).join('; ') || (f.maybeTotal ? 'no certain caller' : 'nothing found in this codebase')}`);
+      if (f.framework?.caller) { const c = f.framework.caller; o.push(`  Called from outside this codebase${c.sure ? '' : ' (probably)'}: ${c.by}, when ${c.when}. Known from: ${c.because}.${c.doc ? ` ${c.doc.url}` : ''}`); }
       if (f.maybeTotal) o.push(`  Cannot tell: ${f.maybeTotal} more ${f.maybeTotal === 1 ? 'place calls' : 'places call'} something with this name on a value of unknown type. Check these before saying who uses it: ${f.maybe.map((c) => `${c.name} ${c.file}:${c.line}`).join('; ')}${f.maybeTotal > f.maybe.length ? '; …' : ''}`);
       o.push(`  Calls: ${f.calls.map((c) => `${c.name} ${c.file}:${c.line}`).join('; ') || 'nothing else in this codebase'}`);
       if (f.selfCall) o.push(`  Calls itself on line ${f.selfCall}`);
@@ -126,6 +127,35 @@ export async function startMcp(defaultRoot, version) {
       o.push(`  Tests: ${f.tests.map((t) => `"${t.name}" ${t.file}:${t.line}`).join('; ') || (f.testsMaybe ? `none tied to it for certain, but test files have ${f.testsMaybe} ${f.testsMaybe === 1 ? 'call' : 'calls'} to something with this name` : 'none found')}`);
     }
     if (hits.length > 6) o.push(`…and ${hits.length - 6} more with this name.`);
+    return o.join('\n');
+  }));
+
+  s.registerTool('call_chain', {
+    title: 'Who calls it, all the way up', annotations: ro,
+    description: 'Follows the callers of a function upwards, level by level, to where the work starts: a web request, a command, a program start or a test. Use to see what a change can reach.',
+    inputSchema: { name: z.string().describe('For example "save" or "UserService.save"'), levels: z.number().int().min(1).max(8).optional().describe('How many levels up. 5 when left out.'), workspace },
+  }, safe(async (a) => {
+    const e = await get(a.workspace), hits = e.ws.find(a.name).filter((h) => h.kind !== 'class');
+    if (!hits.length) return `No function named "${a.name}" was found.`;
+    const o = [];
+    for (const h of hits.slice(0, 3)) {
+      let left = 120; o.push(`${h.container && h.container !== h.name ? `${h.container}.` : ''}${h.name} (${h.file}:${h.start})`);
+      const up = async (file, line, d, above) => {
+        const r = await e.callers(file, line, { wait: 0 });
+        if (r.caller && d === 1) o.push(`  called from outside: ${r.caller.sure ? '' : 'probably '}${r.caller.by}, when ${r.caller.when}`);
+        if (!r.list.length && d === 1 && !r.caller) o.push(r.maybe ? `  no certain caller, ${r.maybe} places call something with this name` : '  nothing found that calls it');
+        const tests = r.list.filter((c) => c.isTest).length;
+        for (const c of r.list.filter((x) => !x.isTest)) {
+          if (left-- <= 0) { if (left === -1) o.push('  … cut here, there are more'); return; }
+          const loop = above.includes(c.id);
+          o.push(`${'  '.repeat(d)}<- ${c.name} ${c.file}:${c.at.map((x) => x.line).join(',')}${c.sure ? '' : ' (likely)'}  ${c.at[0].code}${loop ? '  [goes round]' : c.caller ? `  [${c.caller.sure ? '' : 'probably '}called by ${c.caller.by}, when ${c.caller.when}]` : ''}`);
+          if (c.id && c.up && !loop && d < (a.levels ?? 5)) await up(c.file, c.start, d + 1, [...above, c.id]);
+        }
+        if (tests) o.push(`${'  '.repeat(d)}<- and ${tests} ${tests === 1 ? 'test' : 'tests'}`);
+      };
+      await up(h.file, h.start, 1, [h.id]);
+    }
+    if (hits.length > 3) o.push(`…and ${hits.length - 3} more with this name.`);
     return o.join('\n');
   }));
 

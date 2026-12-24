@@ -39,6 +39,9 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
     stamp: async ({ file }) => { const e = await need(); return { stamp: stamp(e, e.ws.safeRel(file)) }; },
     facts: async ({ file, start, end }) => (await need()).facts(file, start, end),
     look: async ({ file, line }) => (await need()).look(file, line),
+    callers: async ({ file, line }) => (await need()).callers(file, line),
+    starters: async (b) => ({ list: await (await need()).starters(b) }),
+    find: async ({ file, start, end, name }) => { const [a, b] = await (await need()).find(file, start, end, name); return { start: a, end: b }; },
     paste: async ({ text, language }) => {
       if (!text?.trim()) throw new Error('Paste some code first.');
       if (text.length > 400_000) throw new Error('That is a lot of code. Save it to a folder and open the folder instead.');
@@ -74,7 +77,7 @@ export async function startServer({ root, uiDir, port = 0, token = randomBytes(1
       const named = (m) => `${provider.label}${m ? ` (${m})` : ''}`;
       send({ ai: named(provider.modelName) }); provider.onModel = (m) => send({ ai: named(m) });
       const args = { ...body, provider, signal, onText: (t) => send({ t }), onSecond: () => send({ second: 'busy' }) };
-      const r = body.explore !== undefined ? await e.explainExplore(args) : body.overview ? await e.explainOverview(args) : await e.explain(args);
+      const r = body.chat ? await e.chat(args) : body.explore !== undefined ? await e.explainExplore(args) : body.overview ? await e.explainOverview(args) : await e.explain(args);
       send({ done: true, cached: r.cached, check: r.check ?? null, found: r.found ?? [], second: r.second ?? null, ...(r.mended ? { text: r.text } : {}) });
     } catch (err) { if (!signal.aborted) send({ error: String(err.message ?? err) }); }
     res.end();

@@ -3,6 +3,7 @@ import { createView } from './view.js';
 import { renderExplore, renderOverview } from './overview.js';
 import { renderAi } from './aipage.js';
 import { esc, renderMd } from './md.js';
+import { createTrail, homeOf, placeOf, stopOf } from './trail.js';
 
 const $ = (q) => document.querySelector(q);
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -37,8 +38,41 @@ let reqId = 0;
 const card = $('#card');
 const view = createView(card, {
   explain: stream, copy: copyText, chooseAi: () => openAi(),
-  goto: (f, a, b) => go(f, a, b, false), look: (file, line) => api('look', { file, line }), walk: walkTo, onMode: (m) => store.set('mode', m),
+  goto: (f, a, b) => go(f, a, b, false), inspect, callers: (file, line) => api('callers', { file, line }), chat: stream, starters: async (b) => (await api('starters', b)).list, walk: walkTo, onMode: (m) => store.set('mode', m),
 });
+/** Move to the function around a line. how: 'called by', 'calls', ... tells the path how you got there. */
+async function inspect(file, line, how) { try { await present(await api('look', { file, line }), line, { how, wait: 900 }); } catch (e) { say(e.message); } }
+const sessions = { get: () => { try { return JSON.parse(sessionStorage.getItem('trail')); } catch { return null; } }, set: (d) => { try { sessionStorage.setItem('trail', JSON.stringify(d)); } catch { /* private window */ } } };
+const trail = createTrail($('#trail'), {
+  save: sessions.set,
+  go: async (s) => {
+    try {
+      if (s.kind === 'overview') return overview(true);
+      if (s.kind === 'place') return explore(s.path, null, true);
+      const at = s.whole ? await api('find', { file: s.file, start: s.start, end: s.end, name: s.name }) : s;
+      await present(await api('facts', { file: s.file, start: at.start, end: at.end }), at.start, { back: true, wait: 900 });
+    } catch (e) { say(e.message); }
+  },
+});
+/** Show facts with their code beside them. */
+async function present(f, line, { how, back, wait = 0, ask } = {}) {
+  reqId++; hideLens(); clearTimeout(pick.t);
+  if (f.file !== S.cur || !$('#page').hidden) await openFile(f.file);
+  S.a = f.start; S.b = f.end; paint(); scrollTo(line);
+  const was = card.hidden; card.hidden = false;
+  view.show(f, view.facts ? undefined : store.get('mode') ?? 'simple', { wait: ask ? null : wait });
+  if (!card.contains(tools)) card.append(tools);
+  document.body.classList.toggle('docked', S.docked);
+  if (was) placeCard();
+  if (!back) trail.visit(stopOf(f, S.root), how);
+  if (ask) view.ask(ask);
+}
+/** The icon beside a line number: chat about that line. */
+async function askLine(n) {
+  const f = view.facts;
+  if (!card.hidden && f?.file === S.cur && f.start <= n && f.end >= n) return view.ask({ line: n });
+  try { await present(await api('look', { file: S.cur, line: n }), n, { ask: { line: n } }); } catch (e) { say(e.message); }
+}
 /** The line the walk is on. */
 async function walkTo(w) {
   for (const e of code.querySelectorAll('.ln.walked')) e.classList.remove('walked');
@@ -89,6 +123,7 @@ async function explain() {
     card.hidden = false;
     if (f.scope === 'whole') { paint(f.symbol.start, f.symbol.end); }
     view.show(f, view.facts ? undefined : store.get('mode') ?? 'simple');
+    trail.visit(stopOf(f, S.root));
     if (!card.contains(tools)) card.append(tools);
     document.body.classList.toggle('docked', S.docked);
     if (was) placeCard();
@@ -178,8 +213,8 @@ lensOn.onchange = syncLens; syncLens();
 code.addEventListener('mousemove', (e) => {
   if (!lensOn.checked || e.buttons) return;
   const row = e.target.closest('.ln');
-  if (!row || e.target.closest('.no')) return hideLens();
-  const n = +row.dataset.n, tx = row.lastElementChild.getBoundingClientRect();
+  if (!row || e.target.closest('.no, .ask-dot')) return hideLens();
+  const n = +row.dataset.n, tx = row.querySelector('.tx').getBoundingClientRect();
   lens.hidden = false;
   lens.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   lens.classList.toggle('flip', e.clientY > innerHeight - 190);
@@ -193,7 +228,12 @@ code.addEventListener('mousemove', (e) => {
   const x = e.clientX - tx.left, y = (n - glass.dataset.from) * 21 + (e.clientY - tx.top);
   glass.style.transform = `translate(${127 - x * Z}px, ${61 - y * Z}px) scale(${Z})`;
 });
-code.addEventListener('mouseleave', hideLens);
+const askDot = document.createElement('button'); askDot.className = 'ask-dot line-ask'; askDot.title = 'Ask about this line'; askDot.setAttribute('aria-label', 'Ask about this line'); askDot.innerHTML = '<svg viewBox="0 0 18 18" width="13" height="13" aria-hidden="true"><path d="M3 3.5h12v8.5H8.5L5 15v-3H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+code.addEventListener('mouseover', (e) => { const row = e.target.closest('.ln'); if (row && !e.buttons && askDot.parentNode !== row && S.lines[row.dataset.n - 1]?.trim()) row.append(askDot); });
+askDot.addEventListener('mousedown', (e) => e.stopPropagation());
+askDot.addEventListener('mouseenter', () => hideLens());
+askDot.addEventListener('click', (e) => { e.stopPropagation(); askLine(+askDot.parentNode.dataset.n); });
+code.addEventListener('mouseleave', () => { askDot.remove(); hideLens(); });
 code.addEventListener('scroll', hideLens, { passive: true });
 function speak(n) {
   clearTimeout(sayTimer);
@@ -243,8 +283,8 @@ const say = (t) => showPage(`<h2>That did not work</h2><p>${esc(t)}</p>`);
 $('#page').addEventListener('click', (e) => {
   const b = e.target.closest('[data-explore],[data-file],[data-act],[data-do=big]');
   if (!b) return;
-  if (b.dataset.explore !== undefined) explore(b.dataset.explore);
-  else if (b.dataset.file) go(b.dataset.file, +b.dataset.at, +(b.dataset.to || b.dataset.at));
+  if (b.dataset.explore !== undefined) explore(b.dataset.explore, 'explored');
+  else if (b.dataset.file) { if (b.dataset.just !== undefined) go(b.dataset.file); else inspect(b.dataset.file, +b.dataset.at, 'inside'); }
   else if (b.dataset.do) b.closest('figure').classList.toggle('big'); else ({ open: openFolder, paste: openPaste, ai: openAi })[b.dataset.act]();
 });
 function welcome() {
@@ -253,19 +293,20 @@ function welcome() {
 function projectHome() {
   showPage(`<h2>${esc(S.name)}</h2><p>Pick a file on the left, then point at a line. Click a line or drag over several to have them explained.</p><p>New here? Start with <strong>Whole project</strong> above. Reviewing someone's work, or an AI's? Use <strong>What changed</strong>.</p>`);
 }
-async function explore(p) {
+async function explore(p, how, back) {
   let v; try { v = await api('explore', { path: p }); } catch (e) { return say(e.message); }
-  showPage('');
+  showPage(''); if (!back) trail.visit(placeOf(v, S.root), how);
   pageStop = renderExplore($('#page .inner'), v, (on) => stream({ explore: p, mode: store.get('mode') === 'kid' ? 'kid' : 'simple' }, on));
 }
 $('#tree').addEventListener('contextmenu', (e) => { const b = e.target.closest('button'); if (b) { e.preventDefault(); explore(b.dataset.d ?? b.dataset.f); } });
-$('#b-overview').onclick = async () => {
+$('#b-overview').onclick = () => overview();
+async function overview(back) {
   if (!S.root) return welcome();
   showPage('<p class="wait"><span class="dot"></span>Reading the whole project</p>');
   let v; try { v = await api('overview'); } catch (e) { return say(e.message); }
-  showPage('');
+  showPage(''); if (!back) trail.visit(homeOf(S.root));
   pageStop = renderOverview($('#page .inner'), v, (on) => stream({ overview: true, mode: store.get('mode') === 'kid' ? 'kid' : 'simple' }, on));
-};
+}
 
 /* ---------- review ---------- */
 const paneMode = (r) => { $('#files-pane').hidden = r; $('#review-pane').hidden = !r; $('#b-review').setAttribute('aria-pressed', r); };
@@ -321,6 +362,7 @@ async function loadProject() {
   closeCard(); paneMode(false);
   S.cur = null; S.open.clear(); $('#search').value = '';
   let s = await api('state');
+  if (S.root !== s.root) { trail.stops.reset(); trail.redraw(); const old = sessions.get(); if (old?.nodes?.[0]?.root === s.root) trail.load(old); }
   S.root = s.root; S.name = s.name;
   $('#folder').textContent = s.name ?? 'Open a folder'; $('#folder').title = s.root ?? '';
   document.title = s.name ? `${s.name} in Loupe` : 'Loupe';

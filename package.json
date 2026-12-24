@@ -2,7 +2,7 @@
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
   "description": "Point at code and read what it means: plain English, for a 10-year-old, or as a diagram. With pitfalls, tests and edge cases.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",
@@ -46,6 +46,12 @@
         "command": "loupe.explainAs",
         "title": "Explain as… (simple, 10-year-old, diagram, all)",
         "category": "Loupe"
+      },
+      {
+        "command": "loupe.ask",
+        "title": "Ask about this line",
+        "category": "Loupe",
+        "icon": "$(comment-discussion)"
       },
       {
         "command": "loupe.explainFile",
@@ -148,6 +154,10 @@
         {
           "command": "loupe.explainAs",
           "group": "1_loupe@2"
+        },
+        {
+          "command": "loupe.ask",
+          "group": "1_loupe@3"
         }
       ],
       "view/title": [

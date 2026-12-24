@@ -12,6 +12,7 @@ Always work from the Loupe tools, not from memory:
 - `codebase_overview`: how the whole project fits together.
 - `explain_code`: some lines or a whole function: what it does, who uses it, how it can be left, what can go wrong.
 - `who_uses`: every place that uses a function.
+- `call_chain`: who calls it, who calls those, up to the web request, command or program start.
 - `review_changes`: what changed in git, riskiest first.
 - `test_gaps`: edge cases no test covers.
 

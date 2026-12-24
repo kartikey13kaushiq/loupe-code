@@ -4,6 +4,8 @@ import { findings } from './probe.mjs';
 import { checkAnswer, mendPlaces } from './check.mjs';
 import { confirm } from './confirm.mjs';
 import { explore } from './explore.mjs';
+import { buildChat, starters } from './chat.mjs';
+import { framework } from './framework.mjs';
 import { ways } from './ways.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -46,9 +48,13 @@ export class Engine {
   /** Everything we can say about some lines without AI. Always available, always the same answer. */
   async facts(p, start = 1, end = start, { quick = false, wait = 2500 } = {}) {
     const f = await this.#look(p, start, end);
+    if (!quick || f.symbol) f.framework = framework(this.ws, f);
     if (quick || !this.editor || !f.parsed) return f;
     const n = await confirm(this, f, wait);
-    return n ? { ...await this.#look(p, start, end), editor: this.editor.name } : f;
+    if (!n) return f;
+    const g = { ...await this.#look(p, start, end), editor: this.editor.name };
+    g.framework = framework(this.ws, g);
+    return g;
   }
 
   async #look(p, start = 1, end = start) {
@@ -118,7 +124,7 @@ export class Engine {
     const ref = (id) => { const s = ws.byId.get(id); return s && { id, name: s.container && s.container !== s.name ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start, signature: s.signature }; };
     const f = ws.files.get(file);
     const selCalls = f.calls.filter((c) => isWhole ? c.line >= symbol.start && c.line <= symbol.end : inSel(c.line));
-    const calls = new Map(), outside = new Set(), unclear = new Map();
+    const calls = new Map(), outside = new Set(), outsideAt = new Map(), unclear = new Map();
     const notSure = (c, l) => { if (!unclear.has(c.name)) unclear.set(c.name, { name: c.name, at: c.line, total: l.length, could: l.slice(0, 4).map((s) => ({ name: s.container ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start })) }); };
     for (const c of selCalls) {
       let may;
@@ -131,7 +137,7 @@ export class Engine {
         if (!abstract && !c.how && c.recv && !/^(this|self|super|super\(\)|base|cls|@?self)$/.test(c.recv)) { const over = ws.implementationsOf(id).filter((s) => base.isTestFile || !isTestFile(s.file)); if (over.length && over.length < 9 && !calls.get(id)?.over) { calls.get(id) && (calls.get(id).over = true); notSure(c, [target, ...over]); } }
       } else if (c.local) continue;
       else if ((may = ws.maybeTargets(c)).length) notSure(c, may);
-      else outside.add(c.recv && /^[\w.]{1,30}$/.test(c.recv) ? `${c.recv}.${c.name}` : c.name);
+      else { const n = c.recv && /^[\w.]{1,30}$/.test(c.recv) ? `${c.recv}.${c.name}` : c.name; outside.add(n); if (!outsideAt.has(n)) outsideAt.set(n, c.line); }
     }
     const calledBy = symbol ? ws.callersOf(symbol.id).map((c) => { const from = c.from && ws.byId.get(c.from); return { name: from ? (from.container ? `${from.container}.${from.name}` : from.name) : 'top of the file', file: c.file, line: c.line, sure: c.sure, isTest: isTestFile(c.file) || !!from?.isTest || !!from?.inTest, via: c.via ?? null, how: c.how ?? null, checked: !!c.checked && c.sure }; }) : [];
     const maybe = symbol && !base.isTestFile ? ws.maybeCallers(symbol.id).filter((c) => !isTestFile(c.file)).map((c) => ({ name: ws.byId.get(c.from)?.name ?? 'top of the file', file: c.file, line: c.line })) : [];
@@ -150,7 +156,7 @@ export class Engine {
       symbol: symbol && { id: symbol.id, name: fitName, kind: symbol.kind, start: symbol.start, end: symbol.end, signature: symbol.signature, doc: symbol.doc, tags: symbol.tags, params: symbol.params, returns: symbol.returns, isTest: symbol.isTest },
       plain: tree.plain, needs: tree.needs, changes: tree.changes,
       calledBy: appCallers.slice(0, 25), calledByTotal: appCallers.length, testsMaybe, maybe: maybe.slice(0, 15), maybeTotal: maybe.length,
-      calls: callees.slice(0, 25), outside: [...outside].slice(0, 15), unclear: [...unclear.values()].slice(0, 10), selfCall: symbol ? selCalls.find((c) => !c.ref && c.sure && c.to?.[0] === symbol.id)?.line ?? null : null,
+      calls: callees.slice(0, 25), outside: [...outside].slice(0, 15), outsideAt: [...outsideAt].slice(0, 24).map(([name, line]) => { const first = name.split('.')[0]; return { name, line, from: ws.files.get(file)?.imports.find((i) => i.names.some((n) => n.alias === first) || i.module.split(/[./]/).pop() === first)?.module ?? null }; }), unclear: [...unclear.values()].slice(0, 10), selfCall: symbol ? selCalls.find((c) => !c.ref && c.sure && c.to?.[0] === symbol.id)?.line ?? null : null,
       tests: tests.slice(0, 20), testsTotal: tests.length,
       pitfalls: pits, edgeCases: symbol && symbol.kind !== 'class' && !symbol.isTest && !base.isTestFile ? edgeCases(symbol, symCode) : [],
       flow: tree.flow, shape: symbol?.kind === 'class' ? null : shapeOf(lines, range),
@@ -168,6 +174,41 @@ export class Engine {
     const f = await this.facts(p, at, at, { quick: true });
     return f.symbol && f.scope !== 'whole' ? this.facts(p, f.symbol.start, f.symbol.end) : f;
   }
+
+  /** Everything that calls the function at this line, with the calling line itself, so a chain can be followed upwards. */
+  async callers(p, at, { wait = 1500 } = {}) {
+    let f = await this.look(p, at);
+    if (!f.symbol || f.symbol.kind === 'test') return { self: null, list: [], total: 0, tests: 0, maybe: 0, caller: null };
+    if (this.editor && wait) f = await this.facts(f.file, f.symbol.start, f.symbol.end, { wait });
+    const { ws } = this, seen = new Map();
+    for (const c of ws.callersOf(f.symbol.id)) {
+      const from = c.from && ws.byId.get(c.from), test = isTestFile(c.file) || !!from?.isTest || !!from?.inTest, key = `${c.from ?? c.file}`;
+      const hit = seen.get(key) ?? seen.set(key, { id: c.from ?? null, name: from ? from.container && from.container !== from.name ? `${from.container}.${from.name}` : from.name : 'top of the file', file: c.file, start: from?.start ?? c.line, end: from?.end ?? c.line, isTest: test, at: [], sure: false, checked: false }).get(key);
+      if (!hit.at.some((x) => x.line === c.line)) hit.at.push({ line: c.line, code: oneLine((ws.read(c.file).split('\n')[c.line - 1] ?? '').trim(), 120), how: c.how ?? null });
+      hit.sure ||= !!c.sure; hit.checked ||= !!c.checked && c.sure; hit.via ??= c.via ?? null;
+    }
+    const list = [...seen.values()].sort((a, b) => a.isTest - b.isTest || (b.sure - a.sure) || a.file.localeCompare(b.file) || a.start - b.start);
+    // How many call each of these in turn, so a row can say whether there is more above it.
+    for (const x of list) { x.up = x.id && !x.isTest ? new Set(ws.callersOf(x.id).filter((c) => !isTestFile(c.file) && c.from !== x.id).map((c) => c.from ?? c.file)).size : 0; if (x.id && !x.up && !x.isTest) { const s = ws.byId.get(x.id); x.caller = framework(ws, { symbol: { id: x.id }, file: s.file, lang: ws.files.get(s.file).lang, calledByTotal: 0 })?.caller ?? null; } }
+    return { self: { id: f.symbol.id, name: f.symbol.name, file: f.file, start: f.symbol.start, end: f.symbol.end }, list, total: f.calledByTotal, tests: list.filter((x) => x.isTest).length, maybe: f.maybeTotal, caller: f.framework?.caller ?? null };
+  }
+
+  /** The same function again, even when it has moved since: by name, closest to where it was. */
+  async find(p, start, end, name) {
+    const rel = await this.#fresh(p), leaf = (n) => String(n ?? '').split('.').pop();
+    const s = name && this.ws.symbolsIn(rel).filter((x) => x.kind !== 'test' && x.name === leaf(name)).sort((a, b) => Math.abs(a.start - start) - Math.abs(b.start - start))[0];
+    return s ? [s.start, s.end] : [start, end];
+  }
+
+  /** Talk about a line or a remark. Answers are not saved to disk. */
+  async chat({ file, start, end, line, quote, word, talk = [], provider, onText, signal }) {
+    if (!talk.at(-1)?.me || !String(talk.at(-1).text).trim()) throw new Error('Type a question first.');
+    const f = await this.facts(file, start, end), { system, user } = buildChat(this, f, { line, quote, word, talk });
+    const raw = await provider.stream({ system, user }, { onText: onText ?? (() => {}), signal }), text = mendPlaces(raw, this.ws);
+    let check = null; try { check = checkAnswer(text, { file: f.file, prompt: user, ws: this.ws }); } catch { /* still good to read */ }
+    return { text, check, mended: text !== raw };
+  }
+  async starters({ file, start, end, line, quote, word }) { return starters(await this.facts(file, start, end, { quick: true }), { line, quote, word }); }
 
   headLine(s, lines) {
     // The line that has the name, past any labels above it: @Deprecated(...)

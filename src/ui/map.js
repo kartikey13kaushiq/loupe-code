@@ -7,37 +7,34 @@ const uniq = (l) => { const m = new Map(); for (const c of l) { const k = `${c.n
 /** The drawing is as wide as the panel, so the names stay readable in a narrow one. */
 const room = (box) => { const W = Math.round(Math.max(380, Math.min(640, box.clientWidth || 640))), X = Math.min(196, Math.round(W / 2 - 78)); return { W, X, long: Math.floor((X - 10) / 7.4), small: Math.floor((X - 10) / 6.1) }; };
 
-/** host: { look(file, line) -> facts about that function, goto(file, line) } */
+/** host: { inspect(file, line, how), why(caller, el), chain(), way } */
 export function drawMap(box, facts, host) {
-  const been = [facts];
-  const draw = (f, way = 0) => {
-    const L = uniq(f.calledBy), R = uniq(f.calls), side = Math.max(1, Math.min(7, Math.max(L.length, R.length))), { W, X, long, small } = room(box), H = Math.max(150, side * 40 + 44), mid = H / 2, cx = W / 2;
+  {
+    const f = facts, way = host.way ?? 0, fw = f.framework?.caller;
+    const L = [...(fw ? [{ name: fw.by, outside: true, times: 1, sure: fw.sure, file: '', line: 0 }] : []), ...uniq(f.calledBy)], R = uniq(f.calls), side = Math.max(1, Math.min(7, Math.max(L.length, R.length))), { W, X, long, small } = room(box), H = Math.max(150, side * 40 + 44), mid = H / 2, cx = W / 2;
     const col = (list, total, left) => {
       const l = list.slice(0, list.length > 7 ? 6 : 7), more = Math.max(0, total - l.reduce((a, c) => a + (left ? c.times : 1), 0)), rows = l.length + (more && list.length > 7 ? 1 : 0), gap = Math.min(44, (H - 30) / Math.max(1, rows)), y0 = mid - (rows - 1) * gap / 2;
       return { l, more: rows > l.length ? more : 0, y: (i) => y0 + i * gap };
     };
-    const a = col(L, f.calledByTotal ?? L.length, true), b = col(R, R.length, false), name = (f.symbol?.name ?? f.file.split('/').pop());
+    const a = col(L, (f.calledByTotal ?? L.length) + (fw ? 1 : 0), true), b = col(R, R.length, false), name = (f.symbol?.name ?? f.file.split('/').pop());
     const thread = (y, left, c, i) => { const x1 = left ? X : cx + 47, x2 = left ? cx - 47 : W - X, y1 = left ? y : mid, y2 = left ? mid : y, m = (x1 + x2) / 2; return `<path class="thread${c && c.sure === false ? ' maybe' : ''}" pathLength="1" style="--i:${i};stroke-width:${1.6 + Math.min(4, (c?.times ?? 1) - 1) * .8}" d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/>`; };
-    const node = (c, y, left, i) => `<g class="end" tabindex="0" role="button" data-i="${left ? 'L' : 'R'}${i}" aria-label="${esc(`${c.name}, ${c.file} line ${c.line}`)}"><title>${esc(`${c.name}\n${c.file}:${c.line}${c.checked ? '\nchecked by your editor' : c.sure === false ? '\nlikely' : ''}`)}</title><rect x="${left ? 0 : W - X}" y="${y - 18}" width="${X}" height="36" rx="3"/><text x="${left ? X - 10 : W - X + 10}" y="${y - 2}" text-anchor="${left ? 'end' : 'start'}">${esc(short(c.name, long))}</text><text class="sub" x="${left ? X - 10 : W - X + 10}" y="${y + 13}" text-anchor="${left ? 'end' : 'start'}">${esc(short(`${c.file.split('/').pop()}:${c.line}${c.times > 1 ? `, ${c.times} times` : ''}`, 30))}</text></g>`;
-    const rest = (n, y, left) => `<text class="sub" x="${left ? X - 10 : W - X + 10}" y="${y + 4}" text-anchor="${left ? 'end' : 'start'}">and ${n} more</text>`;
+    const node = (c, y, left, i) => `<g class="end${c.outside ? ' outside' : ''}" tabindex="0" role="button" data-i="${left ? 'L' : 'R'}${i}" aria-label="${esc(c.outside ? `${c.name}, from outside this codebase` : `${c.name}, ${c.file} line ${c.line}`)}"><title>${esc(c.outside ? `${c.name}: ${fw.when}` : `${c.name}\n${c.file}:${c.line}${c.checked ? '\nchecked by your editor' : c.sure === false ? '\nlikely' : ''}`)}</title><rect x="${left ? 0 : W - X}" y="${y - 18}" width="${X}" height="36" rx="3"/><text x="${left ? X - 10 : W - X + 10}" y="${y - 2}" text-anchor="${left ? 'end' : 'start'}">${esc(short(c.name, long))}</text><text class="sub" x="${left ? X - 10 : W - X + 10}" y="${y + 13}" text-anchor="${left ? 'end' : 'start'}">${esc(short(c.outside ? 'outside this code' : `${c.file.split('/').pop()}:${c.line}${c.times > 1 ? `, ${c.times} times` : ''}`, 30))}</text></g>`;
+    const rest = (n, y, left) => `<g class="end more"${left ? ' tabindex="0" role="button" data-i="more"' : ''}>${left ? `<rect x="0" y="${y - 14}" width="${X}" height="28" rx="3"/>` : ''}<text class="sub" x="${left ? X - 10 : W - X + 10}" y="${y + 4}" text-anchor="${left ? 'end' : 'start'}">and ${n} more</text></g>`;
     const words = name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._])/), rows = words.reduce((o, w) => { if (o.length && (o.at(-1) + w).length <= 12) o[o.length - 1] += w; else o.push(w); return o; }, []).slice(0, 3);
-    box.innerHTML = `${been.length > 1 ? `<div class="map-trail">${been.slice(-4).map((x, i, l) => `<button class="link" data-b="${been.length - l.length + i}"${i === l.length - 1 ? ' disabled' : ''}>${esc(x.symbol?.name ?? x.file)}</button>`).join(' <span>to</span> ')}</div>` : ''}
-      <svg class="threads" style="--way:${way}" viewBox="0 0 ${W} ${H}" role="group" aria-label="What uses ${esc(name)} and what it relies on">
-      <text class="head" x="${X - 10}" y="12" text-anchor="end">${f.calledByTotal ? `Used in ${f.calledByTotal} place${f.calledByTotal > 1 ? 's' : ''}` : f.testsTotal ? 'Only tests use it' : 'Nothing found that uses it'}</text><text class="head" x="${W - X + 10}" y="12">${R.length ? `Relies on ${R.length}` : 'Relies on nothing here'}</text>
+    box.innerHTML = `<svg class="threads" style="--way:${way}" viewBox="0 0 ${W} ${H}" role="group" aria-label="What uses ${esc(name)} and what it relies on">
+      <text class="head" x="${X - 10}" y="12" text-anchor="end">${f.calledByTotal ? `Used in ${f.calledByTotal} place${f.calledByTotal > 1 ? 's' : ''}` : fw ? 'Called from outside' : f.testsTotal ? 'Only tests use it' : 'Nothing found that uses it'}</text><text class="head" x="${W - X + 10}" y="12">${R.length ? `Relies on ${R.length}` : 'Relies on nothing here'}</text>
       ${a.l.map((c, i) => thread(a.y(i), true, c, i)).join('')}${a.more ? thread(a.y(a.l.length), true, null, a.l.length) : ''}${b.l.map((c, i) => thread(b.y(i), false, c, i + 3)).join('')}
       <g class="glass"><path d="M${cx + 33} ${mid + 33} ${cx + 56} ${mid + 56}"/><circle cx="${cx}" cy="${mid}" r="46"/>${rows.map((r, i) => `<text x="${cx}" y="${mid + 4 + (i - (rows.length - 1) / 2) * 15}" text-anchor="middle">${esc(short(r, 13))}</text>`).join('')}</g>
       ${a.l.map((c, i) => node(c, a.y(i), true, i)).join('')}${a.more ? rest(a.more, a.y(a.l.length), true) : ''}${b.l.map((c, i) => node(c, b.y(i), false, i)).join('')}${R.length > b.l.length ? rest(R.length - b.l.length, b.y(b.l.length), false) : ''}</svg>`;
-    const pick = async (key) => {
-      const c = (key[0] === 'L' ? a.l : b.l)[+key.slice(1)], svg = box.querySelector('.threads');
-      host.goto(c.file, c.line);
-      svg.classList.add('leaving'); svg.style.setProperty('--way', key[0] === 'L' ? 1 : -1);
-      try { const f2 = await host.look(c.file, c.line); if (f2?.symbol && f2.symbol.id !== f.symbol?.id) { been.push(f2); draw(f2, key[0] === 'L' ? -1 : 1); return; } } catch { /* stay here */ }
-      svg.classList.remove('leaving');
+    const pick = (key, g) => {
+      if (key === 'more') return host.chain?.();
+      const left = key[0] === 'L', c = (left ? a.l : b.l)[+key.slice(1)], svg = box.querySelector('.threads');
+      if (c.outside) return host.why(fw, g);
+      svg.style.setProperty('--way', left ? 1 : -1); svg.classList.add('leaving'); setTimeout(() => svg.classList.remove('leaving'), 2500);
+      host.inspect(c.file, c.line, left ? 'called by' : 'calls');
     };
-    for (const g of box.querySelectorAll('.end')) { g.onclick = () => pick(g.dataset.i); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g.dataset.i); } }; }
-    for (const x of box.querySelectorAll('[data-b]')) x.onclick = (e) => { e.stopPropagation(); been.length = +x.dataset.b + 1; const to = been.at(-1); draw(to); if (to.symbol) host.goto(to.file, to.symbol.start); };
-  };
-  draw(facts);
+    for (const g of box.querySelectorAll('.end[data-i]')) { g.onclick = () => pick(g.dataset.i, g); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g.dataset.i, g); } }; }
+  }
 }
 
 /** The same picture for a file or a folder: who uses it, and what it needs. open(path) goes there. */

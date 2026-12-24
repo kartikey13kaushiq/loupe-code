@@ -1,6 +1,6 @@
 # Loupe: full specification
 
-Version 1.6.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
+Version 1.7.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
 
 **Contents:** [1 Purpose](#1-purpose) · [2 Words used here](#2-words-used-here) · [3 Requirements](#3-requirements) · [4 Architecture](#4-architecture) · [5 The engine](#5-the-engine) · [6 Languages](#6-languages) · [7 The AI layer](#7-the-ai-layer) · [8 Ways to use it](#8-ways-to-use-it) · [9 Security and privacy](#9-security-and-privacy) · [10 Limits](#10-limits) · [11 Quality](#11-quality) · [12 Build and install](#12-build-and-install) · [13 Known gaps](#13-known-gaps) · [14 Before open source](#14-before-open-source) · [15 Extending it](#15-extending-it)
 
@@ -125,6 +125,8 @@ With MCP, Loupe does not call an AI. It hands facts and a format to the assistan
 | `src/core/adapt.mjs` | Turns grammar trees into the common tree |
 | `src/core/lisp.mjs` | Reader for the Lisp family |
 | `src/core/universal.mjs` | Reader for everything without a grammar |
+| `src/core/framework.mjs` | Who calls a function from outside: frameworks, the language, settings files. Notes and documentation links for their labels |
+| `src/core/chat.mjs` | What the AI gets when someone asks about one line or remark, and the ready-made questions |
 | `src/core/plain.mjs` | Turns one statement into a plain sentence |
 | `src/core/flow.mjs` | Builds flowcharts |
 | `src/core/rules.mjs` | Pitfalls and edge cases |
@@ -258,6 +260,18 @@ Compares the working copy with the last commit, or with a branch. Each changed f
 
 `engine.explore(path)` returns what a folder or file is for (`says`), its `children` with one line each, `symbols` for a file, `core` (used the most), `usedBy`, `relies`, how many test files touch it, and `links` (which part inside uses which). `says` comes from the first of these: a README, a package description, the comment at the top, or the names of the main code.
 
+### 5.9b Called from outside
+
+`facts.framework` is `{ caller, words }`, or null when there is nothing to say.
+
+`caller` tells who calls the function, when, how that works, where to read more, and how Loupe knows. It is found in this order: a known label (`@GetMapping`, `@app.route`), a parent class or interface that is not in this codebase, a name the language looks for (`main`, `__len__`, `ServeHTTP`), a page template that uses the property, a settings file that names the class, a published library's public part, and last a label from an unknown library, if it sounds like a hook. `sure` is false for the weaker ones, which are shown with "Probably". A label made in this codebase never counts, and neither does one that only describes code, like `@CanIgnoreReturnValue`.
+
+`words` has one card per label and known type: its meaning, its line, other places that have it, and a link. In VS Code the popup also shows what the editor's own language tools say.
+
+### 5.9c The chain of callers
+
+`engine.callers(file, line)` returns every caller, without the cut at 25, each with the calling lines, how many callers it has itself, and what calls it from outside when it is at the top. The page asks for one level at a time. "Follow all the way up" goes at most 7 levels and 60 functions deep. A function already in the chain is marked and not opened again.
+
 ### 5.10 Whole project
 
 Reports size, languages, folders and the links between them, ways in (`main`, web routes, scheduled jobs), the most used code, and the README.
@@ -353,6 +367,10 @@ In the card, warnings from fixed rules say **confirmed by a check**, and the AI'
 - Findings the main answer already has are dropped. At most 3 are added, marked "found on a second look".
 - **Answer check** (`checkAnswer`): every `L12`, `path:line` and name in backticks is looked up. What does not exist is listed under the answer. A right file with a wrong folder is corrected. This proves a place exists, not that the story about it is right.
 
+### 7.4c Chat
+
+`engine.chat` sends the same facts as an explanation, then the line or remark, the last 12 turns, and the question. Secrets are hidden in the same way. The answer is checked for names and lines that do not exist. Conversations are kept per function while the page is open and are not written to disk.
+
 ### 7.5 Saved answers
 
 Answers are stored under a fingerprint of the AI, the model and the exact prompt, so any change in the code or its surroundings asks again. They are kept for 30 days.
@@ -367,6 +385,7 @@ Answers are stored under a fingerprint of the AI, the model and the exact prompt
 | --- | --- |
 | Turn the magnifying glass on or off | Ctrl+Alt+L |
 | Explain this code | Ctrl+Alt+E |
+| Ask about this line | Also in the popup and the right-click menu |
 | Explain as… | |
 | Explain this whole file | |
 | Explain the whole project | |
@@ -393,7 +412,9 @@ With the lens on, selecting code starts an explanation by itself, which uses the
 ### 8.1b What can be played with
 
 - **Walk** (`ui/walk.js`): plays the chart in `flow`. `Play` prefers answers that lead to a way out not found yet. Clicking a box shows the shortest way to it. Each box stays for its reading time (`dwell`: 2.3 to 9.5 seconds at Normal), with a bar that shows how long is left and which answer comes next. Slow takes 1.7 times as long, Fast half. Keys: right and left arrows, Space, and the number of an answer. The current line is marked in the editor. No code is run. Long functions have a shortened chart, so the walk is shortened too.
-- **Map** (`ui/map.js`): callers on the left, callees on the right. Dimmer threads are "likely". Clicking a name calls `engine.look(file, line)` and redraws around it.
+- **Map** (`ui/map.js`): callers on the left, callees on the right. Dimmer threads are "likely". A dashed box is a caller outside this codebase. Clicking a name moves Loupe there: the code opens, the calling line is shown, and the card explains the new function. After such a move the AI is held back for 0.9 seconds, so passing through costs nothing.
+- **Path** (`ui/trail.js`): back, forward, a dot per stop, and a tree of all stops with how each one was reached. At most 80 stops. Kept per project in VS Code, and per tab in the browser app. Finished answers are kept while the page is open, so going back does not ask the AI again.
+- **Chat** (`ui/chat.js`): an icon follows the mouse over the explanation. In the browser app it also appears beside each line of code.
 - **Place** (`drawPlace` in `ui/map.js`): the same picture for a file or folder. Clicking a name explores it.
 - **Tiles** (`ui/tiles.js`): a folder, or the functions of a file, from above. Size is the amount of code, colour is how much it is used. Pointing at a tile draws what it uses and what uses it. Clicking a function opens the code and Loupe side by side. Tests are striped and drawn smaller.
 - Motion stops when the system asks for reduced motion.
@@ -431,13 +452,14 @@ All tools only read.
 | `review_changes` | `base`, `workspace` | Changed functions, riskiest first |
 | `explore_folder` | `path`, `mode`, `workspace` | What a folder or file is for, and what is inside |
 | `who_uses` | `name`, `workspace` | Callers, callees and tests |
+| `call_chain` | `name`, `levels`, `workspace` | Callers, their callers, and so on up to where the work starts |
 | `test_gaps` | `file`, `workspace` | Untested functions, and inputs to try |
 
 Ready-made prompts: `explain`, `explain-like-10`, `diagram`, `review`.
 
 ### 8.5 The local app's requests
 
-Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`, `open`, `files`, `file`, `stamp`, `facts`, `paste`, `languages`, `overview`, `review`, `ai`, `saveAi`. `explain` streams its answer, one JSON object per line. These are internal and may change.
+Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`, `open`, `files`, `file`, `stamp`, `facts`, `look`, `callers`, `starters`, `find`, `explore`, `aiPage`, `paste`, `languages`, `overview`, `review`, `ai`, `saveAi`. `explain`, which also serves the chat, streams its answer, one JSON object per line. These are internal and may change.
 
 ---
 
@@ -466,14 +488,15 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 | Files per project | 6,000 |
 | Size of one file | 2 MB |
 | Boxes in a flowchart | About 34, then "… more steps" |
-| Callers shown | 25, with the full count |
+| Callers in the map | 6 or 7, the chain below lists all |
+| Callers given to the AI | 25, with the full count |
 | Tests shown | 20, with the full count |
 | Pasted code | 400,000 characters in the app, 200,000 through MCP |
 | Wait for an AI | 3 minutes |
 
 **What reading code cannot tell:**
 
-- Calls made through reflection, text names, or framework magic such as dependency injection and mocked web calls.
+- Calls made through reflection, text names, or a framework Loupe does not know.
 - Which function is meant when a value's type is unknown. This lands in "cannot tell".
 - How often or how fast code runs.
 
@@ -483,7 +506,7 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 
 ### Automated checks
 
-71 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
+77 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
 
 ### Tests on real projects
 
@@ -539,6 +562,7 @@ Another AI planted one realistic mistake each in functions of projects Loupe was
 
 ### Not tested
 
+- The chat with a live AI. It was tested with a stand-in that returns fixed text, so the plumbing is checked but not how good the answers are.
 - The extension inside VS Code or Cursor on Windows. It was tested in code-server, a browser version of VS Code, on Linux.
 - Live sign-ins to Claude Code, Copilot, Codex or OpenCode. The real Copilot, Codex and OpenCode programs were run against a stand-in AI, which was offered no tools by any of them. Their model lists are the real ones.
 - Antigravity itself. It follows Google's documentation and was tested with a stand-in program.
@@ -613,6 +637,7 @@ Loupe's own code is under the MIT licence.
 | A language with a grammar | Add a line in `langs.mjs`. If its names are unusual, add one in `adapt.mjs` |
 | A language without a grammar | Usually nothing. To give it a proper name, add its file ending in `langs.mjs` |
 | An AI | Add an entry in `ai.mjs` with `available` and `stream`, and put it in `ORDER` |
+| A framework label | Add it to `LABELS` (who calls it) or `WORDS` (what it means) in `framework.mjs`, with its documentation page in `DOCS` |
 | A mode | Add it in `prompt.mjs`, then its sections in `src/ui/view.js` |
 
 **Rule for every fix:** when an answer is wrong, find the pattern behind it, fix the pattern, and add a small sample to `test/shapes/` so it cannot come back.

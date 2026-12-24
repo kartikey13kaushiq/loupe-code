@@ -42,6 +42,7 @@ async function main() {
     const f = await e.facts(t.file, t.start, t.end);
     if (json) { delete f.diagrams; return console.log(JSON.stringify(f, null, 1)); }
     console.log(`\n${f.file}:${f.start}${f.end > f.start ? `-${f.end}` : ''}${f.symbol ? `  in ${f.symbol.name}` : ''}\n${f.plain ?? ''}`);
+    if (f.framework?.caller) { const c = f.framework.caller; console.log(`\nCalled from outside this codebase${c.sure ? '' : ' (probably)'}\n  ${c.by}, when ${c.when}. ${c.how}${c.doc ? `\n  ${c.doc.url}` : ''}`); }
     if (f.calledBy.length) console.log(`\nUsed by\n${f.calledBy.map((c) => `  ${c.name}  ${c.file}:${c.line}`).join('\n')}`);
     if (f.maybeTotal) console.log(`\nCannot tell: ${f.maybeTotal} more ${f.maybeTotal === 1 ? 'place calls' : 'places call'} something with this name\n${f.maybe.map((c) => `  ${c.name}  ${c.file}:${c.line}`).join('\n')}`);
     if (f.pitfalls.length) console.log(`\nPitfalls\n${f.pitfalls.map((p) => `  [${p.severity}] L${p.line} ${p.title}. ${p.fix}`).join('\n')}`);
