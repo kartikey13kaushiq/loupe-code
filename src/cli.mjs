@@ -11,7 +11,7 @@ const HELP = `Loupe: understand code you did not write.
 
   loupe [folder]                          open the app on a folder
   loupe [folder] --at src/app.py:10-20    open it on some lines
-  loupe explain <file>[:10-20] [--mode simple|kid|diagram|all] [--no-ai | --json]
+  loupe explain <file>[:10-20] [--mode summary|analogy|flow|full] [--no-ai | --json]
   loupe explore [folder or file]          what it is for, what is inside, who uses it
   loupe review [branch]                   list changed code, riskiest first
   loupe mcp [folder]                      run as an MCP server
@@ -31,13 +31,13 @@ const target = (s) => { const m = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(s); retur
 async function main() {
   if (has('--help') || has('-h')) return console.log(HELP);
   if (has('--version')) return console.log(__VERSION__);
-  const mode = flag('--mode') ?? 'simple', at = flag('--at'), port = +(flag('--port') ?? 0), noOpen = has('--no-open'), noAi = has('--no-ai'), json = has('--json');
+  const asked = flag('--mode') ?? 'summary', mode = { summary: 'simple', analogy: 'kid', flow: 'diagram', full: 'all' }[asked] ?? asked, at = flag('--at'), port = +(flag('--port') ?? 0), noOpen = has('--no-open'), noAi = has('--no-ai'), json = has('--json');
   const [cmd, arg] = argv;
 
   if (cmd === 'mcp') { const { startMcp } = await import('./mcp.mjs'); return startMcp(path.resolve(arg ?? process.cwd()), __VERSION__); }
   if (cmd === 'explain') {
     if (!arg) throw new Error('Which file? For example: loupe explain src/app.py:10-20');
-    if (!MODES[mode]) throw new Error(`Modes are: ${Object.keys(MODES).join(', ')}.`);
+    if (!MODES[mode]) throw new Error('Modes are: summary, analogy, flow, full.');
     const t = target(arg), e = await new Engine(process.cwd()).open();
     const f = await e.facts(t.file, t.start, t.end);
     if (json) { delete f.diagrams; return console.log(JSON.stringify(f, null, 1)); }

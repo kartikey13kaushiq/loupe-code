@@ -25,7 +25,7 @@ export async function startMcp(defaultRoot, version) {
   const s = new McpServer({ name: 'loupe', version }, { instructions: 'Loupe helps a person understand and review code. When the user asks what code does, why it is there, whether it is safe, how it is tested, or to explain or review changes, call the matching tool and then answer in the format the tool returns. Show mermaid blocks as they are.' });
   const text = (t) => ({ content: [{ type: 'text', text: t }] });
   const safe = (fn) => async (a) => { try { return text(await fn(a)); } catch (e) { return { ...text(String(e.message ?? e)), isError: true }; } };
-  const mode = z.enum(Object.keys(MODES)).default('simple').describe('simple = plain English, kid = for a 10-year-old, diagram = flowchart, all = everything');
+  const mode = z.enum(Object.keys(MODES)).default('simple').describe('simple = summary, kid = analogy with one everyday comparison, diagram = control flow, all = full report');
   const workspace = z.string().optional().describe('Absolute path of the project folder. Leave out to use the current project.');
   const ro = { readOnlyHint: true, openWorldHint: false };
 
@@ -131,7 +131,7 @@ export async function startMcp(defaultRoot, version) {
   }));
 
   s.registerTool('call_chain', {
-    title: 'Who calls it, all the way up', annotations: ro,
+    title: 'Call chain', annotations: ro,
     description: 'Follows the callers of a function upwards, level by level, to where the work starts: a web request, a command, a program start or a test. Use to see what a change can reach.',
     inputSchema: { name: z.string().describe('For example "save" or "UserService.save"'), levels: z.number().int().min(1).max(8).optional().describe('How many levels up. 5 when left out.'), workspace },
   }, safe(async (a) => {
@@ -172,7 +172,7 @@ export async function startMcp(defaultRoot, version) {
   // These show up as slash commands, for example /mcp__loupe__explain in Claude Code.
   const cmd = (name, title, description, m) => s.registerPrompt(name, { title, description, argsSchema: { target: z.string().describe('File, file:line, file:10-20, or a function name') } }, ({ target }) => ({ messages: [{ role: 'user', content: { type: 'text', text: `Use the loupe explain_code tool on ${target} with mode "${m}". If that is a function name without a file, find it with who_uses first. Then write the explanation in the format the tool gives you.` } }] }));
   cmd('explain', 'Explain code', 'Explain code in plain English', 'simple');
-  cmd('explain-like-10', 'Explain to a 10-year-old', 'Explain code with an everyday comparison', 'kid');
+  cmd('analogy', 'Explain with an analogy', 'Explain code with an everyday comparison', 'kid');
   cmd('diagram', 'Draw the code', 'Show code as a flowchart', 'diagram');
   s.registerPrompt('review', { title: 'Review changes', description: 'Go through changed code, riskiest first' }, () => ({ messages: [{ role: 'user', content: { type: 'text', text: 'Use the loupe review_changes tool, then walk me through the riskiest changes one at a time in plain English.' } }] }));
 

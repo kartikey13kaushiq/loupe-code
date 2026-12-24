@@ -1,6 +1,6 @@
 # Loupe: full specification
 
-Version 1.7.1. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
+Version 1.8.0. Written 24 December 2026 from the source code. If this file and the code disagree, the code is right.
 
 **Contents:** [1 Purpose](#1-purpose) · [2 Words used here](#2-words-used-here) · [3 Requirements](#3-requirements) · [4 Architecture](#4-architecture) · [5 The engine](#5-the-engine) · [6 Languages](#6-languages) · [7 The AI layer](#7-the-ai-layer) · [8 Ways to use it](#8-ways-to-use-it) · [9 Security and privacy](#9-security-and-privacy) · [10 Limits](#10-limits) · [11 Quality](#11-quality) · [12 Build and install](#12-build-and-install) · [13 Known gaps](#13-known-gaps) · [14 Before open source](#14-before-open-source) · [15 Extending it](#15-extending-it)
 
@@ -25,7 +25,7 @@ AI writes code faster than people can read it. Loupe helps a person understand c
 | --- | --- |
 | Facts before words | Callers, tests, charts and warnings are worked out from the code, without AI. The AI only adds the story. |
 | Say when unsure | Links that are not certain say "likely". Calls that cannot be tied to one function are listed as "cannot tell". |
-| Works without AI | Every feature except the written story and the 10-year-old mode works with no AI set up. |
+| Works without AI | Every feature except the written story and the analogy works with no AI set up. |
 | Any language | A language with no grammar still gets answers. |
 | Plain words | Short sentences. Technical words are explained. |
 | Local first | The only thing that ever leaves the computer is a request to the AI the user has. |
@@ -47,7 +47,7 @@ AI writes code faster than people can read it. Loupe helps a person understand c
 | Caller / callee | Code that calls this / code this calls |
 | Pitfall | A likely mistake found by a fixed rule |
 | Edge case | An input worth trying because of how the code uses it |
-| Lens | The magnifying glass that follows the mouse |
+| Note | The short text that appears when the mouse rests on a line |
 | Common tree | The one shape every language is turned into |
 | Universal reader | The fallback that reads languages without a grammar |
 
@@ -61,7 +61,7 @@ AI writes code faster than people can read it. Loupe helps a person understand c
 | --- | --- | --- |
 | F1 | Resting on a line shows one plain sentence about it | Done |
 | F2 | Selecting lines opens a full explanation that can be copied | Done |
-| F3 | Four modes: Simple (default), 10-year-old, Diagram, All | Done |
+| F3 | Four views: Summary (default), Analogy, Flow, Full report | Done |
 | F4 | Show who uses the code and what it relies on | Done |
 | F5 | Show the tests that reach it, and which inputs they use | Done |
 | F6 | Suggest edge cases that could break it | Done |
@@ -353,7 +353,7 @@ The selected code, the function around it, the facts, short pieces of up to 3 ca
 | --- | --- |
 | Simple, one line | In short · How it fits · Watch out |
 | Simple, more lines | In short · What it does · How it fits · The idea behind it · Watch out · Tests |
-| 10-year-old | Imagine this · What happens · What could go wrong |
+| Analogy | Imagine this · What happens · What could go wrong |
 | Diagram | Plain labels for the boxes · Reading the picture |
 | All | Everything above |
 
@@ -381,33 +381,38 @@ Answers are stored under a fingerprint of the AI, the model and the exact prompt
 
 ### 8.1 VS Code and Cursor
 
+The four views are Summary, Analogy, Flow and Full report. In the code and in MCP they keep their first names: `simple`, `kid`, `diagram`, `all`.
+
 | Command | Shortcut |
 | --- | --- |
-| Turn the magnifying glass on or off | Ctrl+Alt+L |
+| Turn line notes on or off | Ctrl+Alt+L |
 | Explain this code | Ctrl+Alt+E |
 | Ask about this line | Also in the popup and the right-click menu |
 | Explain as… | |
 | Explain this whole file | |
-| Explain the whole project | |
-| Show what changed, riskiest first | |
-| Compare with a branch | |
-| AI and models (settings) | |
+| Project overview | |
+| Review changes by risk | |
+| Review changes against a branch | |
+| AI settings | |
 | Open the Loupe agent | Ctrl+Alt+G |
 | Go to the next entry or exit | Ctrl+Alt+N |
-| Clear the marks in the code | Esc |
-| Explore with Loupe | Right-click a file or folder |
+| Clear highlights | Esc |
+| Explore in Loupe | Right-click a file or folder |
 
 On a Mac, use Cmd in place of Ctrl.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `loupe.startOn` | `true` | Lens on when the editor opens |
+| `loupe.startOn` | `true` | Line notes on when the editor opens |
+| `loupe.onSelect` | `false` | Explain code as soon as it is selected |
 | `loupe.agentIn` | `auto` | Where the agent opens: Claude Code if installed, otherwise the editor's chat |
 | `loupe.marks` | `true` | Highlight the code, its start and its exits |
 | `loupe.popup` | `true` | Also show the finished answer over the selection |
 | `loupe.delay` | `600` | Wait after selecting, in milliseconds (at least 200) |
 
-With the lens on, selecting code starts an explanation by itself, which uses the chosen AI. Unsaved edits are included.
+The pointer is never changed. Resting on a line shows a note made without AI; a click on the note opens the function in Loupe. Selecting code starts nothing unless `loupe.onSelect` is on.
+
+Every colour comes from the editor's theme. The colours of code are read from the theme's own file (`src/vscode/theme.mjs`), because VS Code does not hand them to panels. Pictures are redrawn when the theme changes. Unsaved edits are included.
 
 ### 8.1b What can be played with
 
@@ -506,7 +511,7 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 
 ### Automated checks
 
-78 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
+80 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
 
 ### Tests on real projects
 
@@ -608,24 +613,15 @@ VS Code 1.101 or newer is needed.
 | TypeScript overload lines without a body are not found | Point at the real function below them |
 | No installer for Mac or Linux | Manual steps: `code --install-extension loupe.vsix` |
 | Saved AI keys are plain text | Anyone with access to the user account can read them |
-| No automatic checks on push | Mistakes can slip in once others contribute |
 
 ---
 
-## 14. Before open source
+## 14. Next steps
 
-This is a suggested order, not a decision.
-
-1. **Pick a new name.** Other developer tools already use "Loupe", including a Mac app for AI coding agents and a Chrome extension with its own MCP server.
-2. ~~Measure accuracy again.~~ Done, see section 11. Keep the number in the README up to date.
-3. Try the extension on Windows with real Claude Code and Copilot sign-ins.
-4. ~~Add the "cannot tell" list to `who_uses`.~~ Done in 1.2.0.
-5. Check the licences of all bundled grammars and packages, and add a notices file.
-6. Publish only this folder. Start a clean git history, and ignore `dist/` and `node_modules/`.
-7. Add checks that run on every push, a contributing guide, and a way to report wrong answers.
-8. Have about five developers use it on their own code for a week before launch.
-
-Loupe's own code is under the MIT licence.
+1. Try the extension on Windows with real Claude Code and Copilot sign-ins.
+2. Score full explanations, and languages other than Python, JavaScript and TypeScript, in the editor.
+3. Installers for Mac and Linux, and a listing in the VS Code Marketplace.
+4. A name of its own. Other developer tools are called "Loupe" too.
 
 ---
 

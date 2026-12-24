@@ -7,6 +7,7 @@
   --read: Atkinson, "Segoe UI", system-ui, sans-serif; --code: "Cascadia Code", "JetBrains Mono", Consolas, "SF Mono", Menlo, monospace;
   --bench: light-dark(#dde5e2, #13201f); --sheet: light-dark(#ffffff, #1b2a29); --tint: light-dark(#eef3f1, #253735);
   --ink: light-dark(#17262e, #e6eeeb); --ink-2: light-dark(#50626a, #a3b5b1); --rule: light-dark(#cbd6d2, #36494670);
+  --fill: var(--brass); --on-fill: #1c1405; --go: #2f9e62; --stop: #d1493f; --comes: var(--link);
   --brass: light-dark(#a87414, #d9a441); --link: light-dark(#0b5a8f, #8cc7f0); --focus: light-dark(#0b5a8f, #8cc7f0);
   --high: light-dark(#b3231b, #ff8d80); --medium: light-dark(#8d5600, #f0b45c); --low: light-dark(#5b6b72, #9fb0b0);
   --ask: light-dark(#fbf1db, #3b331f); --good-tint: light-dark(#e2f1e8, #1f3b31); --bad-tint: light-dark(#fbe6e3, #472a28);
@@ -94,3 +95,6 @@ dialog h2 { margin: 0 0 8px; font-size: 21px; } dialog label { display: block; m
 
 .ln { position: relative; } .line-ask { width: 19px; height: 19px; left: 3px; top: 1px; box-shadow: none; }
 #card { position: absolute; } body.docked #card { position: relative; }
+
+/* Without the glass: the normal pointer, and a small note under the line it rests on */
+#lens.plain #glass { display: none; } #lens.plain #lens-say { top: 0; left: 0; width: max-content; max-width: min(520px, 60vw); text-align: left; } #lens.plain.flip #lens-say { top: auto; bottom: 26px; } #lens.plain #lens-say span { font-size: 13.5px; }

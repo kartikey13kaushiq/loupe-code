@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { codeColors } from './theme.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -106,6 +107,14 @@ export function activate(ctx) {
       list: [...models.map((m) => ({ id: `editor:${m.id}`, label: m.name, note: m.vendor === 'copilot' ? 'Uses your Copilot plan' : `From ${m.vendor}`, available: true, fixed: true })), ...v.list] };
   }
 
+  /* ---------- the colours of the theme ---------- */
+  function sendColors() {
+    const w = vscode.workspace.getConfiguration('workbench'), k = vscode.window.activeColorTheme.kind, K = vscode.ColorThemeKind;
+    const auto = vscode.workspace.getConfiguration('window').get('autoDetectColorScheme'), name = auto ? w.get({ [K.Dark]: 'preferredDarkColorTheme', [K.Light]: 'preferredLightColorTheme', [K.HighContrast]: 'preferredHighContrastColorTheme', [K.HighContrastLight]: 'preferredHighContrastLightColorTheme' }[k]) : w.get('colorTheme');
+    const colors = codeColors(vscode.extensions.all, name);
+    for (const t of [panel, chatTab]) t?.webview.postMessage({ type: 'colors', colors });
+  }
+
   /* ---------- what every Loupe tab may ask for ---------- */
   async function serve(m, w, stops, engineOf) {
     const post = (x) => { try { w.postMessage(x); } catch { /* the tab was closed */ } };
@@ -140,7 +149,7 @@ export function activate(ctx) {
     let ready; chatReady = new Promise((r) => { ready = r; }); chatTab = tab;
     w.options = { enableScripts: true, localResourceRoots: [ui] }; tab.iconPath = vscode.Uri.joinPath(ui, 'icon.svg');
     w.onDidReceiveMessage(async (m) => {
-      if (m.type === 'ready') ready();
+      if (m.type === 'ready') { sendColors(); ready(); }
       if (m.type === 'title') tab.title = `Chat: ${m.text.split('.').pop()}`;
       if (m.type === 'settings') chooseAi();
       if (m.type === 'window') { tab.reveal(undefined, false); await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow').then(undefined, () => vscode.window.showInformationMessage('This editor cannot open a second window. You can still drag the tab.')); }
@@ -168,7 +177,7 @@ export function activate(ctx) {
     const w = panel.webview, u = (f) => w.asWebviewUri(vscode.Uri.joinPath(ui, f));
     let ready; panelReady = new Promise((r) => { ready = r; });
     w.onDidReceiveMessage(async (m) => {
-      if (m.type === 'ready') { w.postMessage({ type: 'trail', data: ctx.workspaceState.get('trail') }); ready(); }
+      if (m.type === 'ready') { sendColors(); w.postMessage({ type: 'trail', data: ctx.workspaceState.get('trail') }); ready(); }
       if (m.type === 'trail') ctx.workspaceState.update('trail', m.data);
       if (m.type === 'inspect') inspect(m);
       if (m.type === 'overview') overview(m.root, m.back);
@@ -305,7 +314,9 @@ export function activate(ctx) {
       const { e, rel, doc } = await locate(ed.document);
       const [a, b] = span(sel);
       if (ask) { const f = a === b ? await e.look(rel, a) : await e.facts(rel, a, b); return void await openChat(f, ask, e.ws.root); }
-      const facts = await e.facts(rel, a, b);
+      let facts = await e.facts(rel, a, b);
+      // Nothing selected: the function around the line says more than the line alone. Very long ones stay with the line.
+      if (sel.isEmpty && facts.symbol && facts.symbol.kind !== 'class' && facts.symbol.end - facts.symbol.start < 300) facts = await e.facts(rel, facts.symbol.start, facts.symbol.end);
       mode = m;
       current = { e, doc, column: ed.viewColumn };
       setMarks(ed.document, facts);
@@ -323,16 +334,14 @@ export function activate(ctx) {
     if (current?.e === r.engine && a <= r.start && b >= r.end) vscode.commands.executeCommand('editor.action.showHover', { focus: 'noAutoFocus' });
   }
 
-  const magnifier = vscode.window.createTextEditorDecorationType({ cursor: 'zoom-in' });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   status.command = 'loupe.toggle';
   function bar() {
     status.text = lens ? `$(search) Loupe: ${MODES[mode]}` : '$(search) Loupe off';
-    status.tooltip = lens ? 'Point at a line or select code to have it explained. Click to turn off.' : 'Click to turn on the magnifying glass';
+    status.tooltip = lens ? 'Rest the mouse on a line for a short note, and click the note to open Loupe. Click here to turn the notes off.' : 'Click to turn on the notes that appear when the mouse rests on a line';
     status.show();
   }
-  function paint() { for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(magnifier, lens && usable(ed) ? [new vscode.Range(0, 0, ed.document.lineCount, 0)] : []); }
-  function setLens(on) { lens = on; vscode.commands.executeCommand('setContext', 'loupe.on', on); paint(); bar(); if (!on) clearMarks(); if (on && usable(vscode.window.activeTextEditor)) locate(vscode.window.activeTextEditor.document).catch(() => {}); }
+  function setLens(on) { lens = on; vscode.commands.executeCommand('setContext', 'loupe.on', on); bar(); if (!on) clearMarks(); if (on && usable(vscode.window.activeTextEditor)) locate(vscode.window.activeTextEditor.document).catch(() => {}); }
 
   const code = (s) => '`' + String(s).replace(/`/g, "'") + '`';
   const cmd = (label, id, arg) => `[${label}](command:${id}${arg === undefined ? '' : `?${encodeURIComponent(JSON.stringify([arg]))}`})`;
@@ -350,7 +359,8 @@ export function activate(ctx) {
       const f = await e.facts(rel, a, b, { quick: true });
       if (token.isCancellationRequested) return;
       const md = new vscode.MarkdownString('', true);
-      md.isTrusted = { enabledCommands: ['loupe.explainAs', 'loupe.copyHover', 'loupe.ask'] };
+      md.isTrusted = { enabledCommands: ['loupe.open', 'loupe.explainAs', 'loupe.copyHover', 'loupe.ask'] };
+      md.supportHtml = true;
       const body = [], done = last && last.engine === e && last.file === rel && last.start === f.start && last.end === f.end;
       if (done) for (const [t, s] of Object.entries(parseSections(last.text))) { if (!['labels', 'picture'].includes(t)) body.push(`${t === 'in short' ? '' : `**${t[0].toUpperCase()}${t.slice(1)}**\n\n`}${plainText(s).replace(/\\\[(high|medium|low)\\\]/g, '**$1**')}`); } else {
         body.push(plainText(f.plain ?? 'Select this to have it explained.'));
@@ -361,7 +371,9 @@ export function activate(ctx) {
       }
       hover.text = `${rel}:${f.start}${f.end > f.start ? `-${f.end}` : ''}\n\n${done ? last.text : body.join('\n\n').replace(/\$\(\w+\) /g, '').replace(/\\([\\<>[\]!])/g, '$1')}`;
       hover.at = inSel ? sel : new vscode.Selection(pos, pos); hover.doc = doc; hover.when = Date.now();
-      md.appendMarkdown(`${body.join('\n\n')}\n\n---\n\n${Object.entries(MODES).map(([k, n]) => cmd(n, 'loupe.explainAs', k)).join('&nbsp;&nbsp;&nbsp;')}&nbsp;&nbsp;&nbsp;${cmd('$(comment-discussion) Ask', 'loupe.ask')}&nbsp;&nbsp;&nbsp;${cmd('$(copy) Copy', 'loupe.copyHover')}`);
+      // Every sentence is a way in: a click anywhere on the text opens the full window.
+      const tap = (t) => t.split('\n').map((l) => !l.trim() || /^\s*([-*]|\d+\.)\s/.test(l) || /\]\(|[[\]]/.test(l) ? l : `[<span style="color:var(--vscode-editorHoverWidget-foreground);">${l}</span>](command:loupe.open "Open in Loupe")`).join('\n');
+      md.appendMarkdown(`${body.map(tap).join('\n\n')}\n\n---\n\n${cmd('$(search) **Open in Loupe**', 'loupe.open')}&nbsp;&nbsp;&nbsp;${Object.entries(MODES).filter(([k]) => k !== mode).map(([k, n]) => cmd(n, 'loupe.explainAs', k)).join('&nbsp;&nbsp;&nbsp;')}&nbsp;&nbsp;&nbsp;${cmd('$(comment-discussion) Ask', 'loupe.ask')}&nbsp;&nbsp;&nbsp;${cmd('$(copy) Copy', 'loupe.copyHover')}`);
       return new vscode.Hover(md, inSel ? sel : doc.lineAt(pos).range);
     },
   };
@@ -407,6 +419,8 @@ export function activate(ctx) {
   const needEditor = () => { const ed = vscode.window.activeTextEditor; if (!usable(ed)) vscode.window.showInformationMessage('Open a code file first.'); return usable(ed) ? ed : null; };
   on('loupe.toggle', () => setLens(!lens));
   on('loupe.explain', () => { const ed = needEditor(); if (ed) explain(ed); });
+  /** A click on the note that appears over a line. */
+  on('loupe.open', () => { const ed = vscode.window.visibleTextEditors.find((x) => x.document === hover.doc) ?? needEditor(); if (ed) explain(ed, hover.at ?? ed.selection, mode); });
   on('loupe.explainAs', async (m) => {
     const ed = needEditor(); if (!ed) return;
     m ??= (await vscode.window.showQuickPick(Object.entries(MODES).map(([id, label]) => ({ id, label })), { title: 'Explain it how?' }))?.id;
@@ -456,11 +470,11 @@ export function activate(ctx) {
   /* The first thing in the Loupe side bar: everything it can do, one click each. */
   const home = [
     ['Open the Loupe agent', 'comment-discussion', 'loupe.agent', 'A guided walk through this project, in chat'],
-    ['Explain the whole project', 'project', 'loupe.overview', 'What it is for, folder by folder'],
-    ['Explore the open file', 'file-code', 'loupe.explore', 'What it is for, what is inside, who uses it'],
-    ['Explain the selected code', 'search', 'loupe.explain', 'Marks where it starts and every way out'],
-    ['Show what changed', 'git-compare', 'loupe.reviewChanges', 'Riskiest first'],
-    ['AI and models', 'settings-gear', 'loupe.chooseAi', 'Pick who writes the explanations, set the model, add your own'],
+    ['Project overview', 'project', 'loupe.overview', 'What it is for, folder by folder'],
+    ['Explore this file', 'file-code', 'loupe.explore', 'What it is for, what is inside, who uses it'],
+    ['Explain this code', 'search', 'loupe.explain', 'Marks where it starts and every way out'],
+    ['Review changes by risk', 'git-compare', 'loupe.reviewChanges', 'Riskiest first'],
+    ['AI settings', 'settings-gear', 'loupe.chooseAi', 'Pick who writes the explanations, set the model, add your own'],
   ];
   ctx.subscriptions.push(vscode.window.registerTreeDataProvider('loupe.home', { getTreeItem: (x) => x, getChildren: (x) => x ? [] : home.map(([label, icon, command, tooltip]) => { const t = new vscode.TreeItem(label); t.iconPath = new vscode.ThemeIcon(icon); t.command = { command, title: label }; t.tooltip = tooltip; return t; }) }));
 
@@ -470,15 +484,16 @@ export function activate(ctx) {
 
   let quiet = false;
   ctx.subscriptions.push(
-    status, magnifier, flash, ...Object.values(marks), walkMark, treeView, changed,
+    status, flash, ...Object.values(marks), walkMark, treeView, changed,
     vscode.languages.registerHoverProvider([{ scheme: 'file' }, { scheme: 'untitled' }], { provideHover: (...a) => hover.provideHover(...a).catch(() => undefined) }),
-    vscode.window.onDidChangeVisibleTextEditors(() => { paint(); mark(); }),
-    vscode.workspace.onDidChangeTextDocument((ev) => { if (marked && ev.contentChanges.length && ev.document.uri.toString() === marked.uri) clearMarks(); // the lines have moved
-      if (lens && vscode.window.visibleTextEditors.some((x) => x.document === ev.document)) paint(); }),
+    vscode.window.onDidChangeVisibleTextEditors(() => mark()),
+    vscode.window.onDidChangeActiveColorTheme(() => setTimeout(sendColors, 100)),
+    vscode.workspace.onDidChangeConfiguration((ev) => { if (ev.affectsConfiguration('workbench')) setTimeout(sendColors, 300); }),
+    vscode.workspace.onDidChangeTextDocument((ev) => { if (marked && ev.contentChanges.length && ev.document.uri.toString() === marked.uri) clearMarks(); /* the lines have moved */ }),
     vscode.window.onDidChangeTextEditorSelection((ev) => {
       clearTimeout(timer);
       if (quiet) { quiet = false; return; }
-      if (!lens || !usable(ev.textEditor) || !ev.kind || ev.kind === vscode.TextEditorSelectionChangeKind.Command) return;
+      if (!lens || !cfg().get('onSelect', false) || !usable(ev.textEditor) || !ev.kind || ev.kind === vscode.TextEditorSelectionChangeKind.Command) return;
       const s = ev.selections[0];
       // A plain click only moves the cursor. Selecting is what asks for an explanation.
       if (s.isEmpty || !ev.textEditor.document.getText(s).trim() || (s.isSingleLine && s.end.character - s.start.character < 3)) return;

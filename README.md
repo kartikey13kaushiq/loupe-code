@@ -1,42 +1,50 @@
 # Loupe
 
+[![Tests](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml/badge.svg)](https://github.com/kartikey13kaushiq/loupe-code/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/kartikey13kaushiq/loupe-code)](https://github.com/kartikey13kaushiq/loupe-code/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Point at code and read what it means. Loupe is for people who review code they did not write, most of all code written by AI.
+
+![Resting the mouse on a line of code shows a short note in plain English](docs/note.png)
+
+![The Flow view: the control flow of a function as a chart, next to its code](docs/flow.png)
 
 ## Start
 
+Get the newest version from [Releases](https://github.com/kartikey13kaushiq/loupe-code/releases/latest). On Mac and Linux, download `loupe.vsix` and run `code --install-extension loupe.vsix`. On Windows, download the zip and unpack it:
+
 1. Double-click **Install.bat**. It adds Loupe to VS Code (and Cursor), and to Claude Code.
-2. Restart VS Code and open a project. The mouse pointer turns into a magnifying glass over code.
-   - **Rest on a line** to see what it does.
-   - **Select lines** to get the full explanation beside your code and in a popup. Both have a Copy button.
+2. Restart VS Code and open a project. Your mouse pointer stays as it is.
+   - **Rest the mouse on a line** for a short note. Click the note to open Loupe on that function.
+   - **Select lines** and rest on them to do the same for just that part, or press **Ctrl+Alt+E**. Selecting by itself starts nothing (setting: `loupe.onSelect`).
 
 No VS Code? Drag a project folder onto **Open Loupe.bat**. Loupe opens in your browser. You can also paste code there.
 
 ## Finding your way in VS Code
 
 - **Highlight and exits.** The code being explained is highlighted. An arrow marks where it starts, and every place it can be left: each `return`, each error, and the end. Press **Ctrl+Alt+N** to walk from one to the next, and **Esc** to clear the marks. Rest the mouse on the entry line to see who calls it.
-- **Walk through it.** Press the button on any function. A lens travels the flowchart and the matching line lights up in your code. Press Play to watch it find every way out at reading pace, with Slow, Normal and Fast, or answer each question yourself. Click any box for its code, a way to get there, and a question to the AI. Click a yes or no to go that way. Drag to move the chart, Ctrl and wheel to zoom. It follows the chart; it never runs your code.
+- **Step through it.** Press the button on any function. A lens travels the flowchart and the matching line lights up in your code. Press Play to watch it find every exit at reading pace, with Slow, Normal and Fast, or answer each question yourself. Click any box for its code, a way to get there, and a question to the AI. Click a yes or no to go that way. Drag to move the chart, Ctrl and wheel to zoom. It follows the chart; it never runs your code.
 - **The map.** Who uses a function, and what it relies on, as threads through a lens. Click a name to move there: the code opens and Loupe explains it.
 - **Called by a framework?** When Spring, Flask, React, Go's web server and others call the function, Loupe says who, when, and what connects it: the label, the address, or the settings file. Click any label or library name for a popup with what it means, where else it is used, and a link to the official documentation.
-- **Who calls it, all the way up.** Every caller with the exact line. Open a row to see who calls that one, or press **Follow all the way up** to reach the web request, command or program start.
-- **Ask about one thing.** Rest the mouse on any sentence in Loupe and click the chat icon, or right-click a line of code and pick **Ask about this line**. The chat opens in its own tab, beside Loupe. Drag that tab anywhere, or press the window button to give it its own window. Switch the AI under the message box: Claude Code, Copilot, Antigravity, Codex, OpenCode, or any key you added. Rest on "line 67" in an answer to see that line. **Hand over** takes the talk to the full Claude Code or Copilot chat.
-- **Your path.** Every step you take becomes a dot at the top. Rest on a dot to see where it was and how you got there, click it to go back, or open **Map of my path** to see the whole tree. Going back never asks the AI again.
+- **Who calls it, all the way up.** Every caller with the exact line. Open a row to see who calls that one, or press **Expand to entry points** to reach the web request, command or program start.
+- **Ask about one thing.** Rest the mouse on any sentence in Loupe and click the chat icon, or right-click a line of code and pick **Ask about this line**. The chat opens in its own tab, beside Loupe. Drag that tab anywhere, or press the window button to give it its own window. Switch the AI under the message box: Claude Code, Copilot, Antigravity, Codex, OpenCode, or any key you added. Rest on "line 67" in an answer to see that line. **Continue in AI chat** takes the talk to the full Claude Code or Copilot chat.
+- **Your path.** Every step you take becomes a dot at the top. Rest on a dot to see where it was and how you got there, click it to go back, or open **Path map** to see the whole tree. Going back never asks the AI again.
 - **The Loupe agent.** Click the Loupe icon in the left bar, then **Open the Loupe agent** (or press **Ctrl+Alt+G**). It walks you through the project step by step, in Claude Code or in Copilot Chat. The first message is filled in for you: press Enter. In Claude Code you can also type `/loupe`; in Copilot Chat, pick **Loupe** in the agent list.
 - **Explore with Loupe.** Right-click any file or folder. You see who uses it and what it needs as threads through a lens, and what is inside as tiles. Point at a tile to see what it uses. Click a folder or file to go in, or a function to have it explained next to its code.
 - **Checked by your editor.** Loupe asks the language tools you already have (Java, Python, C#, TypeScript and so on) to confirm its links. Those links say "checked". Without such a tool, Loupe relies on its own reading.
 
-## The four modes
+## The four views
 
-| Mode | What you get |
+| View | What you get |
 | --- | --- |
-| Simple | What it does, how it fits, the idea behind it, what to watch out for, and tests |
-| 10-year-old | The same code told through one everyday comparison |
-| Diagram | A flowchart of the code, and a map of what uses it. Red boxes have a problem. Click a box to jump to its line |
-| All | Everything together |
+| Summary | What it does, how it fits, the idea behind it, what to watch out for, and tests |
+| Analogy | The same code explained with one everyday comparison |
+| Flow | A flowchart of the code, and a map of what uses it. Red boxes have a problem. Click a box to jump to its line |
+| Full report | Everything together |
 
 ## More than one line
 
-- **What changed**: every function changed in git, riskiest first. Risk goes up with pitfalls, with how many places use the code, and when no test reaches it. Tick off what you have read.
-- **Whole project**: what the project is for, one line about each folder, how the folders connect, and where to start reading.
+- **Review changes**: every function changed in git, riskiest first. Risk goes up with pitfalls, with how many places use the code, and when no test reaches it. Tick off what you have read.
+- **Project overview**: what the project is for, one line about each folder, how the folders connect, and where to start reading.
 
 ## Which AI does it use?
 
@@ -80,7 +88,7 @@ Install.bat sets up Claude Code. In VS Code, Copilot sees Loupe once the extensi
 ## Command line
 
 ```
-node dist/loupe.cjs explain src/app.py:10-40 --mode kid
+node dist/loupe.cjs explain src/app.py:10-40 --mode analogy
 node dist/loupe.cjs review main
 node dist/loupe.cjs explore src/orders
 node dist/loupe.cjs explain src/app.py:10-40 --json   # just the facts, no AI
@@ -97,7 +105,7 @@ node dist/loupe.cjs explain src/app.py:10-40 --json   # just the facts, no AI
 - If a grammar trips over unusual syntax, the universal reader fills the hole.
 - Callers are found by reading the code, not running it. Calls made through reflection or string names can be missed. Calls from a framework are recognised by labels, parent classes, known names and settings files. When Loupe is not certain it says "Probably", and when it does not know the framework it says nothing. Uncertain links say "likely". When other places call something with the same name and Loupe cannot tell which one is meant, it says so and lists them.
 - "No test found" means no test calls the code, directly or through up to two other functions. It is not a coverage report.
-- Notes marked "confirmed by a check" come from fixed rules. Notes marked "the AI's view" can be wrong. Line numbers that do not exist are crossed out.
+- Notes marked "verified by Loupe" come from fixed rules. Notes marked "AI finding" can be wrong. Line numbers that do not exist are crossed out.
 
 ## For developers
 
@@ -116,7 +124,7 @@ npm run package   # builds dist/ and loupe.vsix
 
 To add a check, edit `rules.mjs`. To add a grammar, add one line to `langs.mjs` and, if its names are unusual, one to `adapt.mjs`. A language without a grammar needs nothing.
 
-Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license.
+Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license. The parts it is built on are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and [CONTRIBUTING.md](CONTRIBUTING.md) tells how to help.
 
 ## How accurate is it?
 

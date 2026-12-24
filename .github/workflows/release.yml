@@ -1,0 +1,27 @@
+name: Release
+# A tag such as v1.8.0 builds Loupe, tests it, and publishes a release with the notes from CHANGELOG.md.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run package
+      - run: npm test
+      - name: Tag, package and changelog agree
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME}" > notes.md
+      - name: Package for Windows
+        run: |
+          mkdir loupe
+          cp -r dist agents media loupe.vsix package.json README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md Install.bat "Open Loupe.bat" loupe/
+          zip -qr "loupe-${GITHUB_REF_NAME#v}.zip" loupe
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" loupe.vsix "loupe-${GITHUB_REF_NAME#v}.zip" --title "Loupe ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

@@ -1,0 +1,15 @@
+name: Loupe said something wrong
+description: A wrong caller, test, exit, warning or explanation
+labels: [accuracy]
+body:
+  - type: textarea
+    attributes: { label: The code, description: A small piece that shows it is best. Do not paste private code., render: text }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What Loupe said }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What is true }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Language and Loupe version, placeholder: "Java, 1.8.0" }

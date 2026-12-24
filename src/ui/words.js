@@ -24,7 +24,7 @@ function connects(c) {
 /** The labels and library calls of the function, each one a button. */
 export function wordsHtml(f) {
   const w = f.framework?.words ?? [], o = (f.outsideAt ?? []).filter((x) => !w.some((y) => y.name === x.name)).slice(0, 14), b = (x, i, k) => `<button class="word" data-word="${k}${i}">${esc(x.name.length > 34 ? `${x.name.slice(0, 33)}\u2026` : x.name)}</button>`;
-  return [w.length ? `<p class="words"><span>Labels and types from outside</span> ${w.map((x, i) => b(x, i, 'w')).join('')}</p>` : '', o.length ? `<p class="words"><span>Calls to libraries</span> ${o.map((x, i) => b(x, i, 'o')).join('')}</p>` : ''].join('');
+  return [w.length ? `<p class="words"><span>Framework annotations and types</span> ${w.map((x, i) => b(x, i, 'w')).join('')}</p>` : '', o.length ? `<p class="words"><span>Library calls</span> ${o.map((x, i) => b(x, i, 'o')).join('')}</p>` : ''].join('');
 }
 
 /** host: { docs?(file, line, name) -> markdown, ask(word) } */

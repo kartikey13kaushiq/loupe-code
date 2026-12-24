@@ -1,6 +1,7 @@
 // The playable flowchart. You walk through the code: at every question you choose the answer, and the
 // matching line lights up in the editor. It follows the chart; it never runs the code.
 import { esc } from './md.js';
+import { paint as colour } from './paint.js';
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';
@@ -80,12 +81,12 @@ export function createWalk(flow, { ways, shape, at, ask, code }) {
     g.addEventListener('click', (e) => { e.stopPropagation(); pause(); g.classList.contains('open') ? shut() : show(g, n); });
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pause(); show(g, n); } });
   }
-  const KIND = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Way out', fail: 'Way out, with an error', try: 'Try', catch: 'It failed', step: 'Step' };
+  const KIND = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Exit', fail: 'Exit with an error', try: 'Try', catch: 'It failed', step: 'Step' };
   function show(g, n) {
     shut(); g.classList.add('open');
     const l = outs.get(n.id), src = n.line ? code?.(n.line, n.kind === 'start' ? n.line : n.end ?? n.line) : '', plate = fig.querySelector('.plate');
     card = document.createElement('div'); card.className = 'box-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', say(n));
-    card.innerHTML = `<header><b>${KIND[n.kind] ?? 'Step'}${n.line ? `, line ${n.line}${n.end > n.line && n.kind !== 'start' ? ` to ${n.end}` : ''}` : ''}</b><button class="link" data-b="x">Close</button></header>${src ? `<pre><code>${esc(src)}</code></pre>` : `<p>${esc(say(n))}</p>`}${l.length > 1 ? `<p class="next">Then: ${l.map((e, i) => `<button class="link" data-b="to" data-i="${i}">${esc(name(e, l))}</button>`).join(' or ')}</p>` : ''}<footer><button class="solid" data-b="walk">Show the way here</button>${ask && n.line ? '<button class="link" data-b="ask">Ask about it</button>' : ''}</footer>`;
+    card.innerHTML = `<header><b>${KIND[n.kind] ?? 'Step'}${n.line ? `, line ${n.line}${n.end > n.line && n.kind !== 'start' ? ` to ${n.end}` : ''}` : ''}</b><button class="link" data-b="x">Close</button></header>${src ? `<pre><code>${colour(src)}</code></pre>` : `<p>${esc(say(n))}</p>`}${l.length > 1 ? `<p class="next">Then: ${l.map((e, i) => `<button class="link" data-b="to" data-i="${i}">${esc(name(e, l))}</button>`).join(' or ')}</p>` : ''}<footer><button class="solid" data-b="walk">Trace the path here</button>${ask && n.line ? '<button class="link" data-b="ask">Ask about it</button>' : ''}</footer>`;
     card.addEventListener('click', (e) => { const b = e.target.closest('[data-b]')?.dataset; if (!b) return; e.stopPropagation(); if (b.b === 'x') { shut(); g.focus?.({ preventScroll: true }); } if (b.b === 'walk') { shut(); reachNode(n.id); } if (b.b === 'ask') { shut(); ask(n.line); } if (b.b === 'to') { const t = l[+b.i].to; follow(t); show(box(t), nodes.get(t)); } });
     card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); shut(); g.focus?.({ preventScroll: true }); } });
     plate.append(card);
@@ -205,15 +206,15 @@ export function createWalk(flow, { ways, shape, at, ask, code }) {
     }
     const line = n.line ? `<button class="link" data-l="${n.line}">line ${n.line}</button>` : '';
     const asked = trail.filter((t) => t.by && outs.get(t.by.from).length > 1).map((t) => `${say(nodes.get(t.by.from)).replace(/\?$/, '')}: <b>${esc(name(t.by, outs.get(t.by.from)))}</b>`);
-    const kind = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Way out', fail: 'Way out, with an error', try: 'Try', catch: 'It failed', step: 'Step' }[n.kind] ?? 'Step';
-    $('.walk-now').innerHTML = `<div class="walk-kind ${end ? n.kind === 'fail' ? 'bad' : 'good' : n.kind}">${kind} ${line}</div><code>${esc(say(n))}</code>${end && asked.length ? `<details class="walk-how"${asked.length < 4 ? ' open' : ''}><summary>How you got here</summary><ol>${asked.slice(-12).map((x) => `<li>${x.replace(/^[^:]*(?=: <b>)/, (t) => esc(t))}</li>`).join('')}</ol></details>` : ''}`;
+    const kind = { start: 'Start', ask: 'Question', loop: 'Loop', end: 'Exit', fail: 'Exit with an error', try: 'Try', catch: 'It failed', step: 'Step' }[n.kind] ?? 'Step';
+    $('.walk-now').innerHTML = `<div class="walk-kind ${end ? n.kind === 'fail' ? 'bad' : 'good' : n.kind}">${kind} ${line}</div><code>${colour(say(n))}</code>${end && asked.length ? `<details class="walk-how"${asked.length < 4 ? ' open' : ''}><summary>How you got here</summary><ol>${asked.slice(-12).map((x) => `<li>${x.replace(/^[^:]*(?=: <b>)/, (t) => esc(t))}</li>`).join('')}</ol></details>` : ''}`;
     $('.walk-pick').innerHTML = l.length > 1 && !moving ? l.map((e, i) => `<button data-e="${i}" class="${/^(no|if it fails|done)$/.test(e.label ?? '') ? 'no' : 'yes'}${waiting?.to === e ? ' next' : ''}"><kbd>${i + 1}</kbd>${esc(name(e, l))}${visits.get(e) ? '<small>tried</small>' : ''}</button>`).join('') : end && untried() >= 0 ? `<button data-r class="other">Try another way, from "${esc(say(nodes.get(trail[untried()].id)).slice(0, 34))}"</button>` : '';
     // While it plays, a bar shows how long is left, so nothing jumps without warning.
     $('.walk-left').innerHTML = waiting ? `<i style="animation-duration:${Math.round(waiting.ms)}ms"></i><span>${l.length > 1 ? `Next it tries "${esc(name(waiting.to, l))}". Or pick an answer yourself.` : end ? 'Then it goes back to try another way.' : 'Time to read. Then the next step.'}</span>` : '';
     for (const b of top.querySelectorAll('[data-p]')) b.setAttribute('aria-pressed', b.dataset.p === pace);
     $('[data-w=play]').innerHTML = playing ? `${pic('pause')}<span>Pause</span>` : `${pic('play')}<span>${found.size && found.size < ends.length ? 'Keep playing' : found.size ? 'Play again' : 'Play'}</span>`;
     $('[data-w=back]').disabled = trail.length < 2; $('[data-w=step]').disabled = l.length !== 1;
-    $('.walk-ends').innerHTML = ends.length > 1 ? `<span>${found.size === ends.length ? 'Every way out found' : `${found.size} of ${ends.length} ways out found`}</span>${ends.map((x) => `<button data-end="${x.id}" class="pip ${x.kind === 'fail' ? 'bad' : ''} ${found.has(x.id) ? 'on' : ''}" title="${esc(`${x.line ? `Line ${x.line}: ` : ''}${say(x)}`)}" aria-label="${esc(`Show the way to ${x.line ? `line ${x.line}` : 'the end'}`)}"></button>`).join('')}` : '';
+    $('.walk-ends').innerHTML = ends.length > 1 ? `<span>${found.size === ends.length ? 'Every exit found' : `${found.size} of ${ends.length} exits found`}</span>${ends.map((x) => `<button data-end="${x.id}" class="pip ${x.kind === 'fail' ? 'bad' : ''} ${found.has(x.id) ? 'on' : ''}" title="${esc(`${x.line ? `Line ${x.line}: ` : ''}${say(x)}`)}" aria-label="${esc(`Show the way to ${x.line ? `line ${x.line}` : 'the end'}`)}"></button>`).join('')}` : '';
     if (shape?.lines.length > 9) drawShape(n);
     if (arrived && fig) at(n.line ? n : { ...n, line: ways?.exits.find((x) => x.kind === 'end')?.line ?? null, end: null }, trail.length > 1);
   }

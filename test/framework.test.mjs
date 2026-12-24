@@ -167,3 +167,15 @@ test('The path: back, forward, a new branch after going back, and a map without 
   assert.ok(t.nodes.length <= 80); assert.equal(t.current.key, 'n299'); assert.ok(t.path.every((id) => t.nodes.some((n) => n.id === id))); assert.equal(t.rows().rows.length, t.nodes.length);
   assert.equal(stopOf({ file: 'x/a.py', symbol: { name: 'f', container: 'C', start: 3, end: 9 }, scope: 'line', start: 4, end: 4 }).name, 'C.f');
 });
+
+test('Code colours come from the theme file: comments, includes, the most exact rule', async () => {
+  const { codeColors, parseLoose } = await import('../src/vscode/theme.mjs');
+  assert.deepEqual(parseLoose('{ // a\n "u": "http://x/*y*/,}", /* b */ "l": [1, 2,], }'), { u: 'http://x/*y*/,}', l: [1, 2] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-th-'));
+  fs.writeFileSync(path.join(dir, 'base.json'), '{"tokenColors":[{"scope":"comment, string","settings":{"foreground":"#111111"}},{"scope":["keyword"],"settings":{"foreground":"#222222"}},{"scope":"entity.name.function","settings":{"foreground":"#333333"}}]}');
+  fs.writeFileSync(path.join(dir, 'dark.json'), '{ "include": "./base.json", "tokenColors": [ { "scope": "string", "settings": { "foreground": "#444444" } }, ] }');
+  const ext = [{ extensionPath: dir, packageJSON: { contributes: { themes: [{ label: 'Mine', path: './dark.json' }] } } }];
+  assert.deepEqual(codeColors(ext, 'Mine'), { k: '#222222', s: '#444444', c: '#111111', f: '#333333' });
+  assert.equal(codeColors(ext, 'Other'), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

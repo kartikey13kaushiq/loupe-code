@@ -1,5 +1,6 @@
 // The chat in a tab of its own in VS Code. It can be dragged next to anything, or out into its own window.
 import { createChat, talks } from './chat.js';
+import { useColors } from './paint.js';
 
 const vscode = acquireVsCodeApi(), el = document.getElementById('chat');
 const running = new Map(), asks = new Map();
@@ -29,6 +30,7 @@ el.addEventListener('click', (e) => {
 });
 addEventListener('message', ({ data: m }) => {
   if (m.type === 'open') open({ key: chat.keyOf(m.facts), facts: m.facts, root: m.root }, m.about ?? {});
+  if (m.type === 'colors') useColors(m.colors);
   if (m.type === 'ai') chat.refreshAi();
   if (m.type === 'aiPage' || m.type === 'get') { const [ok, no] = asks.get(m.id) ?? []; asks.delete(m.id); if (m.error) no?.(new Error(m.error)); else ok?.(m.result); }
   if (m.type === 'event') { running.get(m.id)?.(m.event); if (m.event.done || m.event.error || m.event.noAi) running.delete(m.id); }

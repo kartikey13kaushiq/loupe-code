@@ -5,10 +5,10 @@ import { oddities, sharedState, spots } from './probe.mjs';
 import fs from 'node:fs';
 
 export const MODES = {
-  simple: 'Simple',
-  kid: '10-year-old',
-  diagram: 'Diagram',
-  all: 'All',
+  simple: 'Summary',
+  kid: 'Analogy',
+  diagram: 'Flow',
+  all: 'Full report',
 };
 
 /** What the person wrote about themselves in the settings. */
@@ -47,7 +47,7 @@ Real problems as bullets in the form "- [high|medium|low] L12: what goes wrong, 
 ## Tests
 What the existing tests check, in one or two sentences. Then bullets for cases that are missing and could break it, in the form "- Try \`input\`: what should happen, and what the code does now (L12)". At most 5, most likely to break first.`;
 
-const KID = `Write these sections for a curious 10-year-old. No jargon at all. Use one everyday comparison and keep it going to the end.
+const KID = `Write these sections for someone who has never written code. No jargon at all. Use one everyday comparison and keep it going to the end.
 ## Imagine this
 Two to four sentences that set up the comparison.
 ## What happens
@@ -169,7 +169,7 @@ function readmeStart(ws) {
 }
 
 export function buildExplorePrompt(v, mode) {
-  const what = v.dir ? 'folder' : 'file', kid = mode === 'kid' ? 'Explain it for a curious 10-year-old, with one everyday comparison that runs through every section.\n' : '';
+  const what = v.dir ? 'folder' : 'file', kid = mode === 'kid' ? 'Explain it for someone who has never written code, with one everyday comparison that runs through every section.\n' : '';
   const l = [`Project: ${v.project}. Explain this ${what}: ${v.path || 'the whole project'}`, `What Loupe found by reading the code:\n${exploreText(v)}`, ...(v.text ? [v.dir ? `Its README:\n${v.text}` : `Its text:\n${v.text}`] : []), ...(v.insideMap ? [`How the parts inside use each other:\n${v.insideMap}`] : [])];
   return { system: withNotes(), user: redact(`${l.join('\n\n')}\n\n### Your task\n${kid}Write these sections:\n## In short\nWhat this ${what} is for, in two sentences.\n## What is inside\n${v.dir ? 'The main parts and the job of each, one bullet each, at most 8. Group small ones.' : 'The main functions or classes and the job of each, one bullet each, at most 8, with line numbers.'}\n## How it fits in the project\nWho uses it and what it relies on, in two or three sentences. Say so if nothing uses it.\n## Where to start reading\nTwo to four places in a sensible order, each with its file and line, and why.\nUse only what is shown above. If a name is all there is to go on, say "judging by its name".`) };
 }
@@ -182,6 +182,6 @@ export function buildOverviewPrompt(v, mode) {
     `Most used code: ${v.core.map((c) => `${c.name} (${c.file}:${c.line}), ${c.callers} callers, ${c.tests} tests`).join('; ')}`,
     `Files and what they define:\n${v.outline}`,
     `Folder connections:\n${v.diagram ?? 'only one folder'}`, `README:\n${v.readme || 'none'}`];
-  const kid = mode === 'kid' ? 'Explain it for a curious 10-year-old, with one everyday comparison that runs through every section.\n' : '';
+  const kid = mode === 'kid' ? 'Explain it for someone who has never written code, with one everyday comparison that runs through every section.\n' : '';
   return { system: withNotes(), user: redact(`${l.join('\n\n')}\n\n### Your task\n${kid}Write these sections:\n## In short\nWhat this project is for, in two sentences.\n## How it is put together\nThe main parts and how work flows between them. At most 6 bullets.\n## The idea behind it\nThe style of design used and probably why. Two or three sentences.\n## Where to start reading\nThree to five places in a sensible order, each written as path:line with one reason. Use only files named above.\n## Watch out\nWhat looks risky at this level, such as much-used code with no tests. At most 4 bullets. Do not guess about code you have not seen.`) };
 }

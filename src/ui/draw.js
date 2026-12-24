@@ -25,7 +25,7 @@ export function drawInto(slot, code, title, walk) {
     fig.className = 'pic';
     try {
       const { svg } = await mermaid.render(id, code);
-      fig.innerHTML = `<div class="plate"><div class="canvas" tabindex="0" role="group" aria-label="${title}">${svg}</div><div class="zoom" role="group" aria-label="Zoom"><button data-z="-1" title="Smaller" aria-label="Smaller">\u2212</button><button data-z="0" title="Fit the picture in the window">Fit</button><button data-z="1" title="Larger (or hold Ctrl and turn the wheel)" aria-label="Larger">+</button><button data-do="big" class="grow" title="Full window">Bigger</button></div></div>`;
+      fig.innerHTML = `<div class="plate"><div class="canvas" tabindex="0" role="group" aria-label="${title}">${svg}</div><div class="zoom" role="group" aria-label="Zoom"><button data-z="-1" title="Smaller" aria-label="Smaller">\u2212</button><button data-z="0" title="Fit the picture in the window">Fit</button><button data-z="1" title="Larger (or hold Ctrl and turn the wheel)" aria-label="Larger">+</button><button data-do="big" class="grow" title="Full window">Expand</button></div></div>`;
       const s = fig.querySelector('svg');
       s.removeAttribute('height'); s.style.maxWidth = 'none';
       const w = s.viewBox.baseVal.width;

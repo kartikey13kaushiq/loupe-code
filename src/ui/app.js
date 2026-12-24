@@ -207,14 +207,21 @@ const lens = $('#lens'), glass = $('#glass-in'), saying = $('#lens-say'), Z = 1.
 let lensLine = 0, sayTimer;
 function hideLens() { lens.hidden = true; lensLine = 0; clearTimeout(sayTimer); }
 const lensOn = $('#lens-on');
-lensOn.checked = store.get('lens') !== '0';
-const syncLens = () => { document.body.classList.toggle('lens', lensOn.checked); store.set('lens', lensOn.checked ? '1' : '0'); if (!lensOn.checked) hideLens(); };
+lensOn.checked = store.get('glass') === '1'; // the normal pointer unless someone asks for the glass
+const syncLens = () => { document.body.classList.toggle('lens', lensOn.checked); lens.classList.toggle('plain', !lensOn.checked); store.set('glass', lensOn.checked ? '1' : '0'); hideLens(); };
 lensOn.onchange = syncLens; syncLens();
 code.addEventListener('mousemove', (e) => {
-  if (!lensOn.checked || e.buttons) return;
+  if (e.buttons) return hideLens();
   const row = e.target.closest('.ln');
   if (!row || e.target.closest('.no, .ask-dot')) return hideLens();
   const n = +row.dataset.n, tx = row.querySelector('.tx').getBoundingClientRect();
+  if (!lensOn.checked) {
+    // It appears after a short rest, stays put under the line, and never covers the pointer.
+    if (n === lensLine) return;
+    hideLens(); lensLine = n; const r = row.getBoundingClientRect(), x = e.clientX;
+    sayTimer = setTimeout(() => { if (lensLine !== n) return; lens.classList.toggle('flip', r.bottom > innerHeight - 120); lens.style.transform = `translate(${Math.min(x, innerWidth - 540)}px, ${r.bottom + 3}px)`; saying.innerHTML = ''; lens.hidden = false; speak(n); }, 350);
+    return;
+  }
   lens.hidden = false;
   lens.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   lens.classList.toggle('flip', e.clientY > innerHeight - 190);
@@ -288,7 +295,7 @@ $('#page').addEventListener('click', (e) => {
   else if (b.dataset.do) b.closest('figure').classList.toggle('big'); else ({ open: openFolder, paste: openPaste, ai: openAi })[b.dataset.act]();
 });
 function welcome() {
-  showPage(`<h2>Point at code and read what it means</h2><ol class="how"><li>Open a project folder, or paste some code.</li><li>Move the magnifying glass over any line to see what it does.</li><li>Click a line, or drag over several, for the full explanation: how it fits, what could break, and what the tests miss.</li></ol><button class="open" data-act="open">Open a folder</button><button class="open" data-act="paste">Paste code</button>`);
+  showPage(`<h2>Point at code and read what it means</h2><ol class="how"><li>Open a project folder, or paste some code.</li><li>Rest the mouse on a line for a short note.</li><li>Click a line, or drag over several, for the full explanation: how it fits, what could break, and what the tests miss.</li></ol><button class="open" data-act="open">Open a folder</button><button class="open" data-act="paste">Paste code</button>`);
 }
 function projectHome() {
   showPage(`<h2>${esc(S.name)}</h2><p>Pick a file on the left, then point at a line. Click a line or drag over several to have them explained.</p><p>New here? Start with <strong>Whole project</strong> above. Reviewing someone's work, or an AI's? Use <strong>What changed</strong>.</p>`);

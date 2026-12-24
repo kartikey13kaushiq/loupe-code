@@ -1,11 +1,19 @@
 {
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
-  "description": "Point at code and read what it means: plain English, for a 10-year-old, or as a diagram. With pitfalls, tests and edge cases.",
-  "version": "1.7.1",
+  "description": "Point at code and read what it means: a summary, an analogy, a flowchart or a full report. With callers, tests, risks and edge cases.",
+  "version": "1.8.0",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kartikey13kaushiq/loupe-code.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kartikey13kaushiq/loupe-code/issues"
+  },
+  "homepage": "https://github.com/kartikey13kaushiq/loupe-code#readme",
   "type": "module",
   "engines": {
     "vscode": "^1.101.0",
@@ -33,7 +41,7 @@
     "commands": [
       {
         "command": "loupe.toggle",
-        "title": "Turn the magnifying glass on or off",
+        "title": "Turn line notes on or off",
         "category": "Loupe",
         "icon": "$(search)"
       },
@@ -44,7 +52,7 @@
       },
       {
         "command": "loupe.explainAs",
-        "title": "Explain as… (simple, 10-year-old, diagram, all)",
+        "title": "Explain as… (summary, analogy, flow, full report)",
         "category": "Loupe"
       },
       {
@@ -55,55 +63,55 @@
       },
       {
         "command": "loupe.explainFile",
-        "title": "Explain this whole file",
+        "title": "Explain this file",
         "category": "Loupe"
       },
       {
         "command": "loupe.overview",
-        "title": "Explain the whole project",
+        "title": "Project overview",
         "category": "Loupe",
         "icon": "$(project)"
       },
       {
         "command": "loupe.reviewChanges",
-        "title": "Show what changed, riskiest first",
+        "title": "Review changes by risk",
         "category": "Loupe",
         "icon": "$(refresh)"
       },
       {
         "command": "loupe.compare",
-        "title": "Compare with a branch",
+        "title": "Review changes against a branch",
         "category": "Loupe",
         "icon": "$(git-compare)"
       },
       {
         "command": "loupe.chooseAi",
-        "title": "AI and models (settings)",
+        "title": "AI settings",
         "category": "Loupe"
       },
       {
         "command": "loupe.openChange",
-        "title": "Open a change",
+        "title": "Open change",
         "category": "Loupe"
       },
       {
         "command": "loupe.copyHover",
-        "title": "Copy the popup",
+        "title": "Copy note",
         "category": "Loupe"
       },
       {
         "command": "loupe.nextStop",
-        "title": "Go to the next entry or exit",
+        "title": "Go to next entry or exit",
         "category": "Loupe"
       },
       {
         "command": "loupe.clearMarks",
-        "title": "Clear the marks in the code",
+        "title": "Clear highlights",
         "category": "Loupe"
       },
       {
         "command": "loupe.explore",
-        "title": "Explore with Loupe"
+        "title": "Explore in Loupe"
       },
       {
         "command": "loupe.agent",
@@ -114,6 +122,11 @@
       {
         "command": "loupe.agentHere",
         "title": "Ask the Loupe agent about this"
+      },
+      {
+        "command": "loupe.open",
+        "title": "Open in Loupe",
+        "category": "Loupe"
       }
     ],
     "keybindings": [
@@ -189,6 +202,10 @@
         {
           "command": "loupe.agentHere",
           "when": "false"
+        },
+        {
+          "command": "loupe.open",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -244,7 +261,12 @@
         "loupe.startOn": {
           "type": "boolean",
           "default": true,
-          "description": "Turn the magnifying glass on when the editor opens."
+          "description": "Show a short note when the mouse rests on a line of code. Click the note to open Loupe."
+        },
+        "loupe.onSelect": {
+          "type": "boolean",
+          "default": false,
+          "description": "Explain code as soon as you select it. Off, so that selecting and copying stay normal."
         },
         "loupe.popup": {
           "type": "boolean",
@@ -255,7 +277,7 @@
           "type": "number",
           "default": 600,
           "minimum": 200,
-          "description": "How long to wait after you select code before explaining it, in milliseconds."
+          "description": "With \"onSelect\" on: how long to wait after you select code before explaining it, in milliseconds."
         },
         "loupe.marks": {
           "type": "boolean",
@@ -290,40 +312,40 @@
         "id": "loupe.area",
         "description": "Background of the code Loupe is explaining",
         "defaults": {
-          "dark": "#E0A84A1F",
-          "light": "#B8892A1A",
-          "highContrast": "#E0A84A1F",
-          "highContrastLight": "#B8892A1A"
+          "dark": "editor.wordHighlightBackground",
+          "light": "editor.wordHighlightBackground",
+          "highContrast": "editor.wordHighlightBackground",
+          "highContrastLight": "editor.wordHighlightBackground"
         }
       },
       {
         "id": "loupe.entry",
         "description": "Loupe: where the code starts",
         "defaults": {
-          "dark": "#E0A84A",
-          "light": "#8A5F00",
-          "highContrast": "#E0A84A",
-          "highContrastLight": "#8A5F00"
+          "dark": "textLink.foreground",
+          "light": "textLink.foreground",
+          "highContrast": "textLink.foreground",
+          "highContrastLight": "textLink.foreground"
         }
       },
       {
         "id": "loupe.exit",
         "description": "Loupe: where the code can be left",
         "defaults": {
-          "dark": "#6CC08B",
-          "light": "#1F6B3A",
-          "highContrast": "#6CC08B",
-          "highContrastLight": "#1F6B3A"
+          "dark": "charts.green",
+          "light": "charts.green",
+          "highContrast": "charts.green",
+          "highContrastLight": "charts.green"
         }
       },
       {
         "id": "loupe.error",
         "description": "Loupe: where the code stops with an error",
         "defaults": {
-          "dark": "#F2837B",
-          "light": "#B3261E",
-          "highContrast": "#F2837B",
-          "highContrastLight": "#B3261E"
+          "dark": "charts.red",
+          "light": "charts.red",
+          "highContrast": "charts.red",
+          "highContrastLight": "charts.red"
         }
       },
       {

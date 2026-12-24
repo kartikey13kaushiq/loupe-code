@@ -1,17 +1,24 @@
 @import "./view.css";
 :root {
+  /* Everything comes from the colour theme of VS Code. The second name in each pair is for themes that leave the first one out. */
   --read: var(--vscode-font-family); --code: var(--vscode-editor-font-family);
   --sheet: var(--vscode-editor-background); --tint: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));
-  --ink: var(--vscode-editor-foreground); --ink-2: var(--vscode-descriptionForeground); --rule: var(--vscode-panel-border, var(--vscode-editorWidget-border));
-  --link: var(--vscode-textLink-foreground); --focus: var(--vscode-focusBorder); --brass: #c08a26; --field: var(--vscode-input-background, var(--sheet));
+  --ink: var(--vscode-foreground, var(--vscode-editor-foreground)); --ink-2: var(--vscode-descriptionForeground); --rule: var(--vscode-panel-border, var(--vscode-editorWidget-border, var(--vscode-contrastBorder)));
+  --link: var(--vscode-textLink-foreground); --focus: var(--vscode-focusBorder); --field: var(--vscode-input-background, var(--sheet));
+  --brass: var(--vscode-textLink-foreground, var(--vscode-focusBorder)); --fill: var(--vscode-button-background, var(--sheet)); --on-fill: var(--vscode-button-foreground, var(--ink));
   --high: var(--vscode-errorForeground); --medium: var(--vscode-editorWarning-foreground); --low: var(--vscode-descriptionForeground);
-  --ask: color-mix(in srgb, #c08a26 16%, var(--sheet)); --good-tint: color-mix(in srgb, #2f9e62 16%, var(--sheet)); --bad-tint: color-mix(in srgb, #d1493f 16%, var(--sheet));
+  --go: var(--vscode-charts-green, var(--vscode-testing-iconPassed)); --stop: var(--vscode-charts-red, var(--vscode-errorForeground)); --comes: var(--vscode-charts-purple, var(--ink-2));
+  --ask: color-mix(in srgb, var(--brass) 15%, var(--sheet)); --good-tint: color-mix(in srgb, var(--go) 17%, var(--sheet)); --bad-tint: color-mix(in srgb, var(--stop) 17%, var(--sheet));
 }
+.view .solid:hover, .view .send:hover, .view .ask-dot:hover, .view .walk-play:hover, .view .go-walk button:hover { background: var(--vscode-button-hoverBackground, var(--fill)); filter: none; }
+.view :is(.solid, .send, .ask-dot, .walk-play, .go-walk button) { outline-color: var(--focus); } .vscode-high-contrast .view :is(.solid, .send, .ask-dot, .walk-play, .go-walk button), .vscode-high-contrast-light .view :is(.solid, .send, .ask-dot, .walk-play, .go-walk button) { border: 1px solid var(--vscode-contrastBorder); }
+.chat form, .ai-form :is(input, textarea) { color: var(--vscode-input-foreground, var(--ink)) !important; border-color: var(--vscode-input-border, var(--rule)); }
+.menu, .pop, .box-card, .peek { background: var(--vscode-menu-background, var(--sheet)); color: var(--vscode-menu-foreground, var(--ink)); box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgb(0 0 0 / .3)); }
 body { font-family: var(--vscode-font-family); } body:is(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; } body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
 html, body { height: 100%; margin: 0; padding: 0; } body { display: flex; flex-direction: column; } [hidden] { display: none !important; }
 #card { flex: 1; min-height: 0; } #page { flex: 1; min-height: 0; overflow: auto; display: block; padding: 20px 24px; box-sizing: border-box; }
 #page h2 { font-size: 22px; margin: 0 0 6px; } #page h3 { font-size: 15px; margin: 22px 0 4px; } #page .v-body { padding: 0; overflow: visible; }
 #page table { border-collapse: collapse; width: 100%; } #page :is(td, th) { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
 #hello { padding: 24px; line-height: 1.6; max-width: 52ch; }
-.view { font-size: 14px; } .lead { font-size: 15.5px; }
+.view { font-size: calc(var(--vscode-font-size, 13px) + 1px); } .lead { font-size: calc(var(--vscode-font-size, 13px) + 2.5px); }
 .v-modes button[aria-pressed=true] { color: var(--ink); }

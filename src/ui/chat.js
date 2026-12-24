@@ -1,17 +1,12 @@
 // Ask about one line, one remark or the whole function. A small icon follows the mouse over the explanation;
 // the chat then takes the place of the explanation, and one click brings that back.
 import { renderMd, esc } from './md.js';
+import { paint } from './paint.js';
 
 const svg = (d, size = 16, w = 1.7) => `<svg viewBox="0 0 18 18" width="${size}" height="${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 const D = { bubble: 'M3 3.5h12v8.5H8.5L5 15v-3H3z', back: 'M11 4L6 9l5 5', send: 'M9 15V3.5M4 8.5l5-5 5 5', fresh: 'M9 4v10M4 9h10', out: 'M7 4H4v10h10v-3M10 4h4v4M14 4L8.5 9.5', copy: 'M6.5 6.5h8v8h-8zM11.5 6.5v-3h-8v8h3', win: 'M3 6h9v9H3zM7 6V3h8v8h-3', down: 'M5 7l4 4 4-4', again: 'M14 9a5 5 0 1 1-1.5-3.6M14 3v3h-3' };
 const LENS = '<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="8.3" cy="8.3" r="5.3" fill="none" stroke="var(--brass)" stroke-width="2.4"/><path d="M12.4 12.4l5 5" stroke="var(--brass)" stroke-width="3.2" stroke-linecap="round"/></svg>';
 export const talks = new Map(); // one conversation per function, for as long as the page is open
-
-const WORDS = new Set('abstract and as async await bool boolean break case catch char class const continue def default del do double elif else enum except export extends false final finally float fn for from func function go if implements import in instanceof int interface is lambda let long match mut new nil none None not null or override package pass private protected public raise return self static string struct super switch this throw throws True False true try type typeof undefined val var void when while with yield'.split(' '));
-/** Light colouring for short pieces of code in any language. */
-export function paint(code) {
-  return code.replace(/(\/\/[^\n]*|(?<![\w&])#(?!\w+\()[^\n]*|\/\*[^]*?\*\/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(@\w[\w.]*)|\b(\d[\w.]*)\b|([A-Za-z_]\w*)(\s*\()?|[&<>]/g, (m, c, s, at, num, w, call) => c ? `<i class="c">${esc(c)}</i>` : s ? `<i class="s">${esc(s)}</i>` : at ? `<i class="a">${esc(at)}</i>` : num ? `<i class="n">${esc(num)}</i>` : w ? `${WORDS.has(w) ? `<i class="k">${w}</i>` : call ? `<i class="f">${w}</i>` : /^[A-Z]/.test(w) ? `<i class="t">${w}</i>` : w}${call ?? ''}` : esc(m));
-}
 
 /** host: { chat(req, on) -> stop, starters(req), copy(text), handover?(text) }. facts() gives what is on the card now. */
 export function createChat(el, host, facts) {
@@ -112,7 +107,7 @@ export function createChat(el, host, facts) {
     if (!box.firstChild) box.innerHTML = `<header></header><div class="talk" role="log" aria-live="polite"></div><form><div class="ctx"></div><textarea rows="1" aria-label="Your question"></textarea><div class="tray"><span class="which"></span><button class="send"></button></div></form><div class="peek" hidden></div>`;
     const list = box.querySelector('.talk'), down = list.scrollHeight - list.scrollTop - list.clientHeight < 70, l = (about.ideas ?? []).filter((t) => !talk.some((m) => m.me && m.text === t));
     const say = (h, to) => { const n = box.querySelector(to); if (n.innerHTML !== h) n.innerHTML = h; };
-    const th = host.threads?.() ?? [], extra = `<div>${talk.length ? button('new', 'fresh', 'New', 'Start a new chat about this function') : ''}${host.handover ? button('hand', 'out', 'Hand over', 'Take this talk to the full Claude Code or Copilot chat, which can also read other files and change code') : ''}${host.window ? button('window', 'win', '', 'Move this chat into its own window') : ''}</div>`;
+    const th = host.threads?.() ?? [], extra = `<div>${talk.length ? button('new', 'fresh', 'New', 'Start a new chat about this function') : ''}${host.handover ? button('hand', 'out', 'Continue in AI chat', 'Take this talk to the full Claude Code or Copilot chat, which can also read other files and change code') : ''}${host.window ? button('window', 'win', '', 'Move this chat into its own window') : ''}</div>`;
     say(host.tab ? `<button class="topic" data-c="topics" aria-expanded="${menu === 'topics'}" title="${esc(f.file)}">${LENS}<b>${esc(short())}</b>${th.length > 1 ? svg(D.down, 14) : ''}</button>${extra}${menu === 'topics' && th.length > 1 ? `<div class="menu topics">${[...th].reverse().map((t) => `<button data-c="thread" data-k="${esc(t.key)}" class="${t.on ? 'on' : ''}"><b>${esc(t.name)}</b><small>${esc(t.file.split('/').pop())}${t.n ? `, ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : ''}</small></button>`).join('')}</div>` : ''}` : `${button('close', 'back', 'Explanation', 'Back to the explanation')}${extra}`, 'header');
     list.innerHTML = talk.length ? talk.map((m, i) => m.me ? `<div class="me">${m.on ? `<small>${esc(m.on)}</small>` : ''}<p>${esc(m.text)}</p></div>` : answer(m, i)).join('') + (!live && l.length ? `<div class="ideas">${l.slice(0, 3).map((t) => `<button data-c="idea">${esc(t)}</button>`).join('')}</div>` : '')
       : `<div class="blank">${preview()}<h3>What do you want to know?</h3>${given()}<div class="ideas tall">${l.map((t) => `<button data-c="idea">${esc(t)}</button>`).join('')}</div></div>`;

@@ -4,6 +4,8 @@ import { createView } from './view.js';
 import { renderExplore, renderOverview } from './overview.js';
 import { createTrail, homeOf, placeOf, stopOf } from './trail.js';
 
+import { onTheme, useColors } from './paint.js';
+
 const vscode = acquireVsCodeApi();
 const card = document.getElementById('card'), page = document.getElementById('page');
 const running = new Map(), asks = new Map();
@@ -47,6 +49,7 @@ addEventListener('message', ({ data: m }) => {
   // A step back is already on the path; anything opened in the editor starts a new branch.
   const via = m.how ?? null;
   if (m.type === 'show') { show(card); view.show(m.facts, m.mode, { wait: m.moved ? 900 : 0 }); if (!m.back) trail.visit(stopOf(m.facts, root), via); }
+  if (m.type === 'colors') useColors(m.colors);
   if (m.type === 'trail') trail.load(m.data);
   if (m.type === 'explore' && !m.back) trail.visit(placeOf(m.view, root), via);
   if (m.type === 'overview' && !m.back) trail.visit(homeOf(root), via);
@@ -58,4 +61,5 @@ addEventListener('message', ({ data: m }) => {
   if (m.type === 'explore') { view.close(); show(page); scrollTo(0, 0); stopPage = renderExplore(page, m.view, (on) => ask({ explore: m.view.path, mode: view.mode === 'kid' ? 'kid' : 'simple' }, on)); }
   if (m.type === 'event') { running.get(m.id)?.(m.event); if (m.event.done || m.event.error || m.event.noAi) running.delete(m.id); }
 });
+onTheme(() => view.recolor());
 vscode.postMessage({ type: 'ready' });

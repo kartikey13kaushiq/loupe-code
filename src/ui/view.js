@@ -6,8 +6,8 @@ import { drawChain } from './chain.js';
 import { createChat } from './chat.js';
 import { callerHtml, createPopup, wordsHtml } from './words.js';
 
-export const MODE_NAMES = { simple: 'Simple', kid: '10-year-old', diagram: 'Diagram', all: 'All' };
-const LEVEL = { high: 'Serious', medium: 'Worth fixing', low: 'Minor' };
+export const MODE_NAMES = { simple: 'Summary', kid: 'Analogy', diagram: 'Flow', all: 'Full report' };
+const LEVEL = { high: 'High risk', medium: 'Medium risk', low: 'Low risk' };
 
 /** host: { explain(req, onEvent) -> stop, goto(file, start, end), inspect(file, line, how), callers(file, line), chat(req, on), starters(req), docs?(file, line, name), copy(text), chooseAi() } */
 export function createView(el, host) {
@@ -85,7 +85,7 @@ export function createView(el, host) {
     if (mode !== 'kid' && lead) out.push(`<div class="lead">${lead}</div>`);
     if (mode === 'kid' && !state.text && f.plain) out.push(`<div class="lead">${md(f.plain)}</div>`);
 
-    if (simple && f.flow && f.flow.nodes.length > 3) out.push(`<div class="go-walk"><button data-do="walk"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2v12l10-6z" fill="currentColor"/></svg>Walk through it</button><span class="where">${f.ways?.exits.length > 1 ? `Find all ${f.ways.exits.length} ways out` : 'Step by step, in your code'}</span></div>`);
+    if (simple && f.flow && f.flow.nodes.length > 3) out.push(`<div class="go-walk"><button data-do="walk"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2v12l10-6z" fill="currentColor"/></svg>Step through it</button><span class="where">${f.ways?.exits.length > 1 ? `${f.ways.exits.length} exits to find` : 'Follow it line by line in your code'}</span></div>`);
     if (mode === 'diagram') pictures(s);
     if (simple) {
       add('does', 'What it does', s['what it does'] && md(s['what it does']));
@@ -95,26 +95,26 @@ export function createView(el, host) {
       const seen = [...f.calledBy, ...f.calls], sure = seen.filter((c) => c.checked).length;
       const by = sure ? `<p class="quiet">${sure === seen.length ? 'Every link here was' : `${sure} of ${seen.length} links here were`} checked by your editor.${sure < seen.length ? ' Loupe worked out the rest by reading the code.' : ''}</p>` : '';
       const map = f.symbol && (f.calledBy.length || f.calls.length || f.framework?.caller) ? '<div class="slot" data-slot="map"></div>' : '';
-      add('fits', 'How it fits', [callerHtml(f), s['how it fits'] && md(s['how it fits']), flow, map, by, f.symbol ? '' : few(f.calledBy, 4, 'Used by', f.calledByTotal, 'called by'), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map((c) => place(c, 'called by')).join('')}</ul></details>` : '', f.selfCall ? `<p>It calls itself on <button class="link" data-line="${f.selfCall}">line ${f.selfCall}</button>.</p>` : '', map && f.calls.length ? `<details><summary>What it relies on, as a list</summary>${few(f.calls, 25, 'Relies on')}</details>` : few(f.calls, 4, 'Relies on'), f.unclear?.length ? `<details class="maybe"><summary>${f.unclear.length} ${f.unclear.length === 1 ? 'call here' : 'calls here'} Loupe cannot follow for certain.</summary><ul>${f.unclear.map((u) => `<li><code>${esc(u.name)}</code> on <button class="link" data-line="${u.at}">line ${u.at}</button> <span class="where">may be ${u.could.map((x) => `${esc(x.name)} (${esc(x.file)}:${x.line})`).join(' or ')}${u.total > u.could.length ? ` or ${u.total - u.could.length} more` : ''}</span></li>`).join('')}</ul></details>` : '', wordsHtml(f)].filter(Boolean).join(''));
-      if (f.symbol && (f.calledByTotal || f.testsTotal)) add('chain', 'Who calls it, all the way up', '<div class="slot" data-slot="chain"></div>');
-      add('ways', 'Way in and ways out', waysHtml());
-      add('idea', 'The idea behind it', s['the idea behind it'] && md(s['the idea behind it']));
-      add('risks', 'Watch out', risks(s['watch out']));
+      add('fits', 'Role in the codebase', [callerHtml(f), s['how it fits'] && md(s['how it fits']), flow, map, by, f.symbol ? '' : few(f.calledBy, 4, 'Used by', f.calledByTotal, 'called by'), nobody, f.maybeTotal ? `<details class="maybe"><summary>${f.maybeTotal} ${f.calledBy.length ? 'more ' : ''}${f.maybeTotal === 1 ? 'place calls' : 'places call'} something named <code>${esc(f.symbol.name.split('.').pop())}</code>. Loupe cannot tell if it is this one.</summary><ul>${f.maybe.map((c) => place(c, 'called by')).join('')}</ul></details>` : '', f.selfCall ? `<p>It calls itself on <button class="link" data-line="${f.selfCall}">line ${f.selfCall}</button>.</p>` : '', map && f.calls.length ? `<details><summary>What it relies on, as a list</summary>${few(f.calls, 25, 'Relies on')}</details>` : few(f.calls, 4, 'Relies on'), f.unclear?.length ? `<details class="maybe"><summary>${f.unclear.length} ${f.unclear.length === 1 ? 'call here' : 'calls here'} Loupe cannot follow for certain.</summary><ul>${f.unclear.map((u) => `<li><code>${esc(u.name)}</code> on <button class="link" data-line="${u.at}">line ${u.at}</button> <span class="where">may be ${u.could.map((x) => `${esc(x.name)} (${esc(x.file)}:${x.line})`).join(' or ')}${u.total > u.could.length ? ` or ${u.total - u.could.length} more` : ''}</span></li>`).join('')}</ul></details>` : '', wordsHtml(f)].filter(Boolean).join(''));
+      if (f.symbol && (f.calledByTotal || f.testsTotal)) add('chain', 'Call chain', '<div class="slot" data-slot="chain"></div>');
+      add('ways', 'Entry and exits', waysHtml());
+      add('idea', 'Design intent', s['the idea behind it'] && md(s['the idea behind it']));
+      add('risks', 'Risks', risks(s['watch out']));
       add('tests', 'Tests', tests(s.tests));
     }
-    if (mode === 'all' && (s['imagine this'] || s['what happens'])) out.push('<h2 class="part">For a 10-year-old</h2>');
+    if (mode === 'all' && (s['imagine this'] || s['what happens'])) out.push('<h2 class="part">Analogy</h2>');
     if (mode === 'kid' || mode === 'all') {
-      add('imagine', 'Imagine this', s['imagine this'] && md(s['imagine this']));
-      add('happens', 'What happens', s['what happens'] && md(s['what happens']));
+      add('imagine', 'The comparison', s['imagine this'] && md(s['imagine this']));
+      add('happens', 'Step by step', s['what happens'] && md(s['what happens']));
       add('wrong', 'What could go wrong', s['what could go wrong'] && md(s['what could go wrong']));
     }
-    if (mode === 'all') { out.push('<h2 class="part">As a picture</h2>'); pictures(s); }
+    if (mode === 'all') { out.push('<h2 class="part">Flow</h2>'); pictures(s); }
 
     function pictures(sec) {
       const flow = f.diagrams.flow, own = /```mermaid\s*([^]*?)```/.exec(sec.picture ?? '')?.[1];
-      if (flow || own) out.push(`<section data-id="flow"><h3>How it runs</h3><div class="slot" data-slot="flow"></div>${flow ? `<p class="under">${flow && sec.labels ? `<button class="link" data-do="labels">${labelsPlain ? 'Show the code in the boxes' : 'Show plain words in the boxes'}</button>` : ''}<span class="where">Drawn from the code itself.${f.flow?.truncated ? ' Long function: the last steps are left out.' : ''}</span></p>` : '<p class="under"><span class="where">Drawn by the AI.</span></p>'}</section>`);
-      add('reading', 'Reading the picture', sec['reading the picture'] && md(sec['reading the picture']));
-      if (mode === 'diagram' && (f.calledBy.length || f.calls.length || f.framework?.caller)) out.push('<section data-id="fit"><h3>Where it sits</h3><div class="slot" data-slot="map"></div></section>');
+      if (flow || own) out.push(`<section data-id="flow"><h3>Control flow</h3><div class="slot" data-slot="flow"></div>${flow ? `<p class="under">${flow && sec.labels ? `<button class="link" data-do="labels">${labelsPlain ? 'Show the code in the boxes' : 'Show plain words in the boxes'}</button>` : ''}<span class="where">Drawn from the code itself.${f.flow?.truncated ? ' Long function: the last steps are left out.' : ''}</span></p>` : '<p class="under"><span class="where">Drawn by the AI.</span></p>'}</section>`);
+      add('reading', 'Reading the flow', sec['reading the picture'] && md(sec['reading the picture']));
+      if (mode === 'diagram' && (f.calledBy.length || f.calls.length || f.framework?.caller)) out.push('<section data-id="fit"><h3>Dependencies</h3><div class="slot" data-slot="map"></div></section>');
       if (!flow && !own && !f.diagrams.fit && !state.busy) out.push('<p class="quiet">There is nothing to draw for this selection. Select a whole function.</p>');
     }
     return out.join('');
@@ -122,7 +122,7 @@ export function createView(el, host) {
 
   function risks(ai) {
     const notes = new Map();
-    const item = (p) => `<li class="risk ${p.severity}"><div><b>${LEVEL[p.severity]}</b> <button class="link" data-line="${p.line}">line ${p.line}</button> <span class="proof">confirmed by a check</span></div><p><strong>${md1(p.title)}.</strong> ${md1(p.why)}</p><p class="fix">${md1(p.fix)}</p>${notes.has(p) ? `<p class="note-ai"><span class="where">In this code, says the AI:</span> ${md1(notes.get(p))}</p>` : ''}</li>`;
+    const item = (p) => `<li class="risk ${p.severity}"><div><b>${LEVEL[p.severity]}</b> <button class="link" data-line="${p.line}">line ${p.line}</button> <span class="proof">verified by Loupe</span></div><p><strong>${md1(p.title)}.</strong> ${md1(p.why)}</p><p class="fix">${md1(p.fix)}</p>${notes.has(p) ? `<p class="note-ai"><span class="where">In this code, says the AI:</span> ${md1(notes.get(p))}</p>` : ''}</li>`;
     let extra = '', other = '';
     if (ai) {
       const rest = [];
@@ -132,12 +132,12 @@ export function createView(el, host) {
         const at = m && /^\W*L(\d+)(?:\s?[-–]\s?L?(\d+))?\W*/.exec(m[2]);
         const same = at && facts.pitfalls.find((p) => p.line >= +at[1] && p.line <= +(at[2] ?? at[1]) && !notes.has(p));
         if (same) notes.set(same, m[2].slice(at[0].length));
-        else if (m) extra += `<li class="risk ${m[1].toLowerCase()}"><div><b>${LEVEL[m[1].toLowerCase()]}</b> <span class="proof">the AI's view</span></div><p>${md1(m[2])}</p></li>`; else rest.push(l);
+        else if (m) extra += `<li class="risk ${m[1].toLowerCase()}"><div><b>${LEVEL[m[1].toLowerCase()]}</b> <span class="proof">AI finding</span></div><p>${md1(m[2])}</p></li>`; else rest.push(l);
       }
       if (!((facts.pitfalls.length || extra) && /^\s*nothing stands out/i.test(rest.join('\n')))) other = md(rest.join('\n').trim());
     }
     const own = facts.pitfalls.map(item);
-    for (const x of state.found) extra += `<li class="risk ${x.severity}"><div><b>${LEVEL[x.severity]}</b> <button class="link" data-line="${x.line}">line ${x.line}</button> <span class="proof">found on a second look, the AI's view</span></div><p>${md1(x.text)}</p></li>`;
+    for (const x of state.found) extra += `<li class="risk ${x.severity}"><div><b>${LEVEL[x.severity]}</b> <button class="link" data-line="${x.line}">line ${x.line}</button> <span class="proof">AI finding from the second pass</span></div><p>${md1(x.text)}</p></li>`;
     if (state.found.length && /^\s*(<p>)?\s*nothing( else)? stands out[^<]*(<\/p>)?\s*$/i.test(other)) other = '';
     if (state.second === 'busy' && state.busy) other += '<p class="wait"><span class="dot"></span>Taking a second look for mistakes</p>';
     if (!own.length && !extra && !other) return state.busy ? '' : facts.parsed ? '<p class="quiet">The automatic checks found nothing here.</p>' : '';
@@ -156,7 +156,7 @@ export function createView(el, host) {
 
   function status() {
     if (state.error) return `<div class="note bad"><p>${esc(state.error)}</p><button class="link" data-do="again">Try again</button> <button class="link" data-do="ai">Choose another AI</button></div>`;
-    if (state.noAi) return `<div class="note"><p>${mode === 'kid' ? 'The 10-year-old version needs an AI.' : 'This is what Loupe can tell on its own. Connect an AI for the full story.'}</p><button class="link" data-do="ai">Choose an AI</button></div>`;
+    if (state.noAi) return `<div class="note"><p>${mode === 'kid' ? 'The analogy needs an AI.' : 'This is what Loupe can tell on its own. Connect an AI for the full story.'}</p><button class="link" data-do="ai">Choose an AI</button></div>`;
     if (state.idle) return '<div class="note"><p>The AI has not explained this one yet.</p><button class="link" data-do="now">Explain it</button></div>';
     if (state.busy && !state.text) return `<div class="note wait" role="status"><span class="dot"></span>${state.ai ? `${esc(state.ai)} is reading the code` : 'Reading the code'}</div>`;
     if (state.second === 'failed') return '<p class="where">The second look for mistakes did not work this time. The rest of the answer is complete.</p>';
@@ -182,7 +182,7 @@ export function createView(el, host) {
     body.innerHTML = sections() + status();
     el.querySelectorAll('.slot').forEach((s) => { if (keep[s.dataset.slot]) s.append(keep[s.dataset.slot]); });
     body.scrollTop = top;
-    set('.v-foot', `<button class="solid" data-do="copy">Copy</button><button class="link" data-do="ask">Chat about it</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Explain again</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
+    set('.v-foot', `<button class="solid" data-do="copy">Copy</button><button class="link" data-do="ask">Ask about this</button>${state.busy ? '<button class="link" data-do="stop">Stop</button>' : state.text ? '<button class="link" data-do="again">Regenerate</button>' : ''}<span class="where">${state.text && state.ai ? `Written by ${esc(state.ai)}${state.cached ? ', saved from before' : ''}. Check anything important.` : ''}</span>`);
     if (mode === 'diagram' || mode === 'all') draw();
     const spot = el.querySelector('[data-slot=map]');
     if (spot && mapped !== facts) { mapped = facts; spot.replaceChildren(document.createElement('div')); drawMap(spot.firstChild, facts, { way, inspect, why: pop.why, chain: () => el.querySelector('[data-slot=chain]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }); way = 0; }
@@ -233,6 +233,8 @@ export function createView(el, host) {
     update(f) { if (!facts || f.file !== facts.file || f.start !== facts.start || f.end !== facts.end) return; facts = f; schedule(); }, // better facts came in; the words stay
     /** wait: how long to hold the AI back, null for not at all until asked. */
     show(f, m, { wait = 0 } = {}) { const same = facts && f.file === facts.file && f.symbol?.id === facts.symbol?.id; facts = f; if (!same) chat.moved(); pop.close(); if (m) mode = m; el.querySelector('.v-body')?.scrollTo(0, 0); start(false, wait); },
+    /** The theme changed: pictures carry their colours, so they are drawn again. */
+    recolor() { if (facts) { drawn = ''; render(); } },
     ask(what) { render(); chat.open(what); },
     close() { stop?.(); clearTimeout(later); chat.moved(); pop.close(); chainOff?.(); chained = null; walk?.stop(); walk = null; run++; facts = null; },
     get facts() { return facts; }, get mode() { return mode; }, asText,
