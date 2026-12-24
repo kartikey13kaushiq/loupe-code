@@ -1,6 +1,7 @@
 // Functions that nobody in the codebase calls, because a framework, the language or a config file does.
 // Everything here is read from labels, parent types, imports and config files. Nothing is guessed from a name alone, unless it says so.
-import { oneLine } from './parser.mjs';
+import { isTestFile } from './langs.mjs';
+import { oneLine, literal } from './parser.mjs';
 
 const SPRING = 'https://docs.spring.io/spring-framework/reference/';
 const DOCS = {
@@ -217,3 +218,26 @@ export function framework(ws, f) {
   return { caller, words: words.slice(0, 14) };
 }
 const place = (s) => ({ name: s.container && s.container !== s.name ? `${s.container}.${s.name}` : s.name, file: s.file, line: s.start });
+
+const ASKS = /\b(get|post|put|delete|patch|head|options)\w*\s*\(\s*(?:[\w.]+\s*,\s*)?[furb]{0,2}(["'`])(?:https?:\/\/[^/"'`]+)?(\/[^"'`\s]*)\2/gi;
+const parts = (p) => p.replace(/[?#].*$/, '').split('/').filter(Boolean), open = (x) => /^[:<{]|^\$\{|[}>]$/.test(x);
+/** Tests that reach a function by asking for its web address, as in mockMvc.perform(get("/owners")) or client.get("/owners"). */
+export function webTests(ws, file, caller) {
+  const m = /^an? (?:(\S.*?) )?request for (\/\S*) arrives$/.exec(caller?.when ?? ''); if (!m) return [];
+  const verbs = m[1]?.toLowerCase().match(/[a-z]+/g)?.filter((v) => new RegExp(`^(${VERB})$`, 'i').test(v)) ?? [], want = parts(m[2]), own = ws.read(file), out = new Map();
+  for (const f of ws.allFiles) {
+    if (!isTestFile(f)) continue;
+    let text; try { text = ws.read(f); } catch { continue; }
+    for (const a of text.matchAll(ASKS)) {
+      const have = parts(a[3]);
+      if (have.length !== want.length || verbs.length && !verbs.includes(a[1].toLowerCase())) continue;
+      if (!want.every((w, i) => w === have[i] || open(w))) continue;
+      // /owners/new belongs to the function with exactly that address, not to the one for /owners/{id}.
+      if (want.some((w, i) => open(w) && !open(have[i]) && new RegExp(`["'\`/]${literal(have.slice(i).join('/'))}["'\`]`).test(own))) continue;
+      const line = text.slice(0, a.index).split('\n').length, t = (ws.files.get(f)?.symbols ?? []).filter((x) => x.kind !== 'class' && x.start <= line && x.end >= line).sort((x, y) => y.start - x.start)[0];
+      const id = t?.id ?? `${f}:${line}`, input = `${a[1].toUpperCase()} ${a[3]}`, was = out.get(id);
+      if (was) { if (!was.inputs.includes(input)) was.inputs.push(input); } else out.set(id, { name: t?.name ?? f.split('/').pop(), file: f, line: t?.start ?? line, inputs: [input], via: [] });
+    }
+  }
+  return [...out.values()];
+}

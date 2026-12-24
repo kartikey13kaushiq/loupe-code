@@ -10,7 +10,7 @@ const VERSION = 1;
 const DAYS = 30;
 
 export const cacheKey = (...parts) => createHash('sha256').update(JSON.stringify([VERSION, ...parts])).digest('hex');
-export function readCache(key) { try { const p = path.join(dir(), key); if (Date.now() - fs.statSync(p).mtimeMs > DAYS * 864e5) return null; return fs.readFileSync(p, 'utf8'); } catch { return null; } }
+export function readCache(key) { let f; try { f = fs.openSync(path.join(dir(), key), 'r'); return Date.now() - fs.fstatSync(f).mtimeMs > DAYS * 864e5 ? null : fs.readFileSync(f, 'utf8'); } catch { return null; } finally { if (f !== undefined) fs.closeSync(f); } }
 let swept = false;
 export function writeCache(key, text) {
   try {

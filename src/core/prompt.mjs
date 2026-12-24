@@ -137,7 +137,7 @@ export function buildPrompt(engine, f, mode) {
 
   const extra = [];
   const room = () => LIMIT - o.join('\n').length - extra.join('\n').length;
-  const show = (title, x, n) => { if (room() > 1500) try { extra.push(`${title}, ${x.file}\n${cut(engine.snippet(x.file, x.start ?? x.line, (x.start ?? x.line) + n), 2200)}`); } catch { /* file moved */ } };
+  const show = (title, x, n) => { if (room() > 1500) try { const code = engine.snippet(x.file, x.start ?? x.line, (x.start ?? x.line) + n); extra.push(`${title}, ${x.file}\n${cut(x.file === f.file ? code : code.replace(/^(\d+)\|/gm, `${x.file.split('/').pop()}:$1|`), 2200)}`); } catch { /* file moved */ } };
   if (mode !== 'diagram') {
     for (const c of f.calledBy.slice(0, small ? 1 : 3)) show(`Caller ${c.name}`, { file: c.file, start: Math.max(1, c.line - 4) }, 9);
     for (const c of f.calls.slice(0, small ? 2 : 4)) { const s = ws.byId.get(c.id); if (s) show(`Called: ${c.name}`, s, Math.min(s.end - s.start, 24)); }

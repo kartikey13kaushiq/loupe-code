@@ -5,7 +5,7 @@ import { checkAnswer, mendPlaces } from './check.mjs';
 import { confirm } from './confirm.mjs';
 import { explore } from './explore.mjs';
 import { buildChat, starters } from './chat.mjs';
-import { framework } from './framework.mjs';
+import { framework, webTests } from './framework.mjs';
 import { ways } from './ways.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -48,13 +48,21 @@ export class Engine {
   /** Everything we can say about some lines without AI. Always available, always the same answer. */
   async facts(p, start = 1, end = start, { quick = false, wait = 2500 } = {}) {
     const f = await this.#look(p, start, end);
-    if (!quick || f.symbol) f.framework = framework(this.ws, f);
+    if (!quick || f.symbol) this.#around(f);
     if (quick || !this.editor || !f.parsed) return f;
     const n = await confirm(this, f, wait);
     if (!n) return f;
     const g = { ...await this.#look(p, start, end), editor: this.editor.name };
-    g.framework = framework(this.ws, g);
+    this.#around(g);
     return g;
+  }
+
+  /** Who calls it from outside the code, and the tests that come in the same way. */
+  #around(f) {
+    f.framework = framework(this.ws, f);
+    if (!f.symbol || f.isTestFile || !f.tests) return;
+    const more = webTests(this.ws, f.file, f.framework?.caller ?? f.framework).filter((t) => !f.tests.some((x) => x.file === t.file && x.line === t.line));
+    f.tests = [...f.tests, ...more].slice(0, 20); f.testsTotal += more.length;
   }
 
   async #look(p, start = 1, end = start) {
@@ -316,7 +324,9 @@ export class Engine {
   async testGaps(p) {
     const file = await this.#fresh(p);
     const lines = this.ws.read(file).split('\n');
-    return this.ws.symbolsIn(file).filter((s) => s.kind !== 'class' && !s.isTest).map((s) => ({ name: s.name, start: s.start, end: s.end, tests: this.ws.testsFor(s.id), try: edgeCases(s, lines.slice(s.start - 1, s.end).join('\n')) }));
+    const out = [];
+    for (const s of this.ws.symbolsIn(file)) if (s.kind !== 'class' && !s.isTest) out.push({ name: s.name, start: s.start, end: s.end, tests: (await this.facts(file, s.start, s.end, { quick: true })).tests ?? [], try: edgeCases(s, lines.slice(s.start - 1, s.end).join('\n')) });
+    return out;
   }
 }
 

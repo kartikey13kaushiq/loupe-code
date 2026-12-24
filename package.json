@@ -2,7 +2,7 @@
   "name": "loupe-code",
   "displayName": "Loupe: understand AI-written code",
   "description": "Point at code and read what it means: a summary, an analogy, a flowchart or a full report. With callers, tests, risks and edge cases.",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "publisher": "kartikey",
   "private": true,
   "license": "MIT",

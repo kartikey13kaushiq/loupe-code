@@ -2,6 +2,16 @@
 
 All notable changes to Loupe. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.8.1] - 2026-12-25
+
+### Added
+- **Tests that go through a web address now count.** A test that asks for `/owners` is linked to the method that answers `/owners`. Before this, Loupe said "No test in this codebase reaches this code" for almost every web request method. It covers Spring, Flask, FastAPI, NestJS and the other frameworks whose addresses Loupe can read. On Spring's PetClinic, all 17 request methods are now linked to their tests.
+- `TESTING.md`: what has been tested, what has not, and where help is wanted.
+- An animated film and a demo of Loupe in VS Code.
+
+### Fixed
+- When the AI quoted a line of a test or another file, Loupe could cross it out as a line that does not exist. The AI now sees which file each line belongs to.
+
 ## [1.8.0] - 2026-12-24
 
 First public release.
@@ -74,6 +84,7 @@ Covers the work since 1.1.0. Versions in between were not kept.
 
 First version: a VS Code extension, a browser app, terminal commands and an MCP server that explain code, with callers, tests, flowcharts and common mistakes worked out without AI.
 
+[1.8.1]: https://github.com/kartikey13kaushiq/loupe-code/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/kartikey13kaushiq/loupe-code/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/kartikey13kaushiq/loupe-code/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/kartikey13kaushiq/loupe-code/compare/v1.6.0...v1.7.0

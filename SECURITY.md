@@ -27,4 +27,4 @@ gh attestation verify loupe.vsix --repo kartikey13kaushiq/loupe-code
 
 ## What runs on every change
 
-Tests on Windows, macOS and Linux; CodeQL; a check of the dependencies for known holes; a check of the workflow files; and OpenSSF Scorecard. Dependabot proposes updates every week.
+Tests on Windows and Linux; CodeQL; a check of the dependencies for known holes; a check of the workflow files; and OpenSSF Scorecard. Dependabot proposes updates every week.

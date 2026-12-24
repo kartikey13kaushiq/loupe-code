@@ -1,9 +1,9 @@
 name: Tests on Mac
-# On its own, because GitHub's Mac machines can keep a run waiting for a long time.
+# On its own and once a week, because GitHub's free Mac machines are often all in use. It can also be started by hand.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  schedule:
+    - cron: '11 5 * * 3'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

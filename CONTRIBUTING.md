@@ -1,5 +1,7 @@
 # Contributing
 
+Not sure where to start? [TESTING.md](TESTING.md#where-help-is-wanted) lists what needs help most, and half of it needs no code.
+
 Wrong answers are the most useful thing you can report. Open an issue with the code (or a small piece that shows the same thing), what Loupe said, and what is true.
 
 ## Working on Loupe

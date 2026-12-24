@@ -4,6 +4,12 @@
 
 Point at code and read what it means. Loupe is for people who review code they did not write, most of all code written by AI.
 
+[![A developer is buried under AI-written code, then sorts it out piece by piece with a magnifying glass](docs/film.gif)](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-film.mp4)
+
+**[Watch the film with sound](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-film.mp4)** (1 minute) · **[See the demo in VS Code](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-demo.mp4)** (71 seconds) · **[Help build it](TESTING.md#where-help-is-wanted)**
+
+[![Loupe in VS Code: a note on a line, the explanation, and a walk through the flowchart](docs/demo.gif)](https://github.com/kartikey13kaushiq/loupe-code/blob/main/docs/video/loupe-demo.mp4)
+
 ![Resting the mouse on a line of code shows a short note in plain English](docs/note.png)
 
 ![The Flow view: the control flow of a function as a chart, next to its code](docs/flow.png)
@@ -126,6 +132,12 @@ To add a check, edit `rules.mjs`. To add a grammar, add one line to `langs.mjs` 
 
 Built on [tree-sitter](https://tree-sitter.github.io), [Mermaid](https://mermaid.js.org), [highlight.js](https://highlightjs.org) and the [Model Context Protocol](https://modelcontextprotocol.io) SDK. Loupe is under the MIT license. The parts it is built on are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and [CONTRIBUTING.md](CONTRIBUTING.md) tells how to help. To report a security problem, see [SECURITY.md](SECURITY.md).
 
+## Come and help
+
+Loupe is young, and AI writes more code every day. If you think people should still understand what they ship, come and build this with us. **[TESTING.md](TESTING.md)** says what is tested, what is not, and where help is wanted. The first four jobs need no code at all: try it on your project, on a Mac, with your own Copilot, or check ten answers by hand.
+
+Let's make humans better again.
+
 ## How accurate is it?
 
 An answer counts as right only when every detail is right: position, callers, calls, tests, chart and warnings. The projects were new to Loupe, and the graders were AI.
@@ -135,3 +147,4 @@ An answer counts as right only when every detail is right: position, callers, ca
 
 These are small samples. Details are in `SPEC.md`, section 11. Check callers and tests yourself before a risky change.
 
+In the demo video, the AI's answers were written by Claude Haiku 5.5 for exactly these questions and played back without the waiting time. Demo voice: Kokoro. Film voices, music and sounds: ElevenLabs.

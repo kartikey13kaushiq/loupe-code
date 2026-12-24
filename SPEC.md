@@ -511,7 +511,7 @@ Each is a `POST` to `/api/<name>` with JSON and an `x-loupe-key` header: `state`
 
 ### Automated checks
 
-80 checks, all passing. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
+82 checks, all passing on Windows and Linux. They cover each fact, 34 versions of one program in different languages, code shapes that once gave wrong answers, the app's security, each AI connection, MCP, and the terminal.
 
 ### Tests on real projects
 
@@ -568,8 +568,8 @@ Another AI planted one realistic mistake each in functions of projects Loupe was
 ### Not tested
 
 - The chat with a live AI. It was tested with a stand-in that returns fixed text, so the plumbing is checked but not how good the answers are.
-- The extension inside VS Code or Cursor on Windows. It was tested in code-server, a browser version of VS Code, on Linux.
-- Live sign-ins to Claude Code, Copilot, Codex or OpenCode. The real Copilot, Codex and OpenCode programs were run against a stand-in AI, which was offered no tools by any of them. Their model lists are the real ones.
+- Loupe on a Mac, and Cursor beyond installing it. On Windows the extension runs in VS Code with a real Claude Code sign-in; on Linux it was tested in code-server, a browser version of VS Code.
+- Live sign-ins to Copilot, Codex or OpenCode. The real Copilot, Codex and OpenCode programs were run against a stand-in AI, which was offered no tools by any of them. Their model lists are the real ones.
 - Antigravity itself. It follows Google's documentation and was tested with a stand-in program.
 
 ---
@@ -618,7 +618,7 @@ VS Code 1.101 or newer is needed.
 
 ## 14. Next steps
 
-1. Try the extension on Windows with real Claude Code and Copilot sign-ins.
+1. Try the extension on a Mac, and with real Copilot, Codex and OpenCode sign-ins. `TESTING.md` has the full list of what is tested and where help is wanted.
 2. Score full explanations, and languages other than Python, JavaScript and TypeScript, in the editor.
 3. Installers for Mac and Linux, and a listing in the VS Code Marketplace.
 4. A name of its own. Other developer tools are called "Loupe" too.

@@ -179,3 +179,42 @@ test('Code colours come from the theme file: comments, includes, the most exact 
   assert.equal(codeColors(ext, 'Other'), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Tests that ask for a web address count as tests of the function behind it', async () => {
+  const p = await project({
+    'src/main/java/a/OwnerController.java': `package a;
+import org.springframework.web.bind.annotation.*;
+@Controller
+class OwnerController {
+    @GetMapping("/owners")
+    String list() { return "x"; }
+    @GetMapping("/owners/new")
+    String fresh() { return "y"; }
+    @GetMapping("/owners/{id}")
+    String show(@PathVariable int id) { return "z"; }
+    @PostMapping("/owners")
+    String save() { return "w"; }
+}
+`,
+    'src/test/java/a/OwnerControllerTests.java': `package a;
+import org.junit.jupiter.api.Test;
+class OwnerControllerTests {
+    @Test
+    void lists() throws Exception { mockMvc.perform(get("/owners?page=1")); }
+    @Test
+    void opensForm() throws Exception { mockMvc.perform(get("/owners/new")); }
+    @Test
+    void shows() throws Exception { mockMvc.perform(get("/owners/{ownerId}", 7)); mockMvc.perform(get("/owners/7")); }
+}
+`,
+    'app.py': 'from fastapi import FastAPI\napp = FastAPI()\n\n@app.get("/items/{item_id}")\ndef read_item(item_id):\n    return item_id\n',
+    'test_app.py': 'def test_read():\n    r = client.get("/items/5")\n    assert r.status_code == 200\n',
+  });
+  const names = async (n) => { const f = await p.by(n); assert.equal(f.testsTotal, f.tests.length); return f.tests.map((t) => `${t.name}: ${t.inputs.join(', ')}`); };
+  assert.deepEqual(await names('list'), ['lists: GET /owners?page=1']);
+  assert.deepEqual(await names('fresh'), ['opensForm: GET /owners/new']);
+  assert.deepEqual(await names('show'), ['shows: GET /owners/{ownerId}, GET /owners/7']);
+  assert.deepEqual(await names('save'), []);
+  assert.deepEqual(await names('read_item'), ['test_read: GET /items/5']);
+  p.done();
+});
